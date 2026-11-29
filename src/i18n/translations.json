@@ -5226,10 +5226,6 @@
       "cn": "后端 GitHub Repo",
       "zh_tw": "後端 GitHub Repo"
     },
-    "creator_group": {
-      "cn": "作业制作者交流群：{{groupNumber}}",
-      "zh_tw": "作業製作者交流群：{{groupNumber}}"
-    },
     "sharing_group": {
       "cn": "作业分享群",
       "zh_tw": "作業分享群"

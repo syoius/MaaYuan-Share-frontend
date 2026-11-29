@@ -1,9 +1,8 @@
 import { Icon as BlueprintIcon, Icon } from "@blueprintjs/core";
 import simpleIconsGitHub from "@iconify/icons-simple-icons/github";
-import simpleIconsQQ from "@iconify/icons-simple-icons/tencentqq";
 import { Icon as IconifyIcon } from "@iconify/react";
 
-import { i18n, i18nDefer } from "./i18n/i18n";
+import { i18nDefer } from "./i18n/i18n";
 
 export const NAV_CONFIG = [
   {
@@ -54,11 +53,6 @@ export const SOCIAL_CONFIG = [
     icon: <IconifyIcon icon={simpleIconsGitHub} className="mr-2" fontSize="12px" />,
     href: "https://github.com/MrSnake0208/MaaYuan-Share-Backend",
     labelKey: i18nDefer.links.backend_repo,
-  },
-  {
-    icon: <IconifyIcon icon={simpleIconsQQ} className="mr-2" fontSize="12px" />,
-    href: "",
-    labelKey: () => i18n.links.creator_group({ groupNumber: "1055262891" }),
   },
   // {
   //   icon: <IconifyIcon icon={simpleIconsQQ} className="mr-2" fontSize="12px" />,
