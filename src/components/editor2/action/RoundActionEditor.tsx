@@ -354,7 +354,7 @@ const RoundChip: FC<RoundChipProps> = ({
                     type="button"
                     className={clsx(
                       Classes.POPOVER_DISMISS,
-                      "hover:bg-black/5 dark:hover:bg-white/10 md:hidden",
+                      "font-bold hover:bg-black/5 dark:hover:bg-white/10 md:hidden",
                     )}
                     aria-label="在此动作后插入"
                     title="在此动作后插入"
@@ -408,7 +408,7 @@ const RoundChip: FC<RoundChipProps> = ({
           {hasActionMenu && onStartInsertion && (
             <button
               type="button"
-              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70"
+              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 font-bold hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70"
               aria-label={`在此动作后插入：${label}`}
               title="在此动作后插入"
               onClick={onStartInsertion}
