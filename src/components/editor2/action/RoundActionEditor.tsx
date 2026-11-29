@@ -47,7 +47,7 @@ interface ActionEditorProps {
 interface RoundFormState {
   slot: string;
   basicAction: BasicActionSymbol;
-  extraType: "wait" | "left" | "right" | "lvbu" | "auto" | "sp" | "interaction";
+  extraType: "wait" | "lvbu" | "auto" | "sp" | "interaction";
   extraSlot: string;
   extraAction: BasicActionSymbol;
   waitMs: string;
@@ -81,8 +81,6 @@ const BASIC_ACTION_LABEL_MAP: Record<RoundFormState["basicAction"], string> = {
 const getActionSortableId = (roundKey: string, index: number) => `${roundKey}-action-${index}`;
 const EXTRA_TYPES = [
   { value: "wait", label: "等待" },
-  { value: "left", label: "切换至左侧目标" },
-  { value: "right", label: "切换至右侧目标" },
   { value: "auto", label: "开启自动战斗" },
   { value: "interaction", label: "关卡内互动" },
 ] as const;
@@ -711,12 +709,6 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           handleAddToken(roundKey, "额外:等待:" + waitMs);
           break;
         }
-        case "left":
-          handleAddToken(roundKey, "额外:左侧目标");
-          break;
-        case "right":
-          handleAddToken(roundKey, "额外:右侧目标");
-          break;
         case "lvbu":
           handleAddToken(roundKey, "额外:吕布");
           break;
@@ -1028,10 +1020,10 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   );
 
   const renderActionControls = (roundKey: string, form: RoundFormState) => (
-    <div className="flex flex-wrap gap-4">
-      <div className="space-y-2">
+    <div className="flex flex-wrap items-stretch gap-4">
+      <div className="flex flex-col gap-2">
         <div className="text-sm font-medium">基础动作</div>
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex grow flex-wrap content-center items-center gap-2">
           <HTMLSelect
             value={form.slot}
             onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
@@ -1061,9 +1053,34 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <div className="text-sm font-medium">额外操作</div>
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex grow flex-wrap content-center items-center gap-2">
+          <div className="flex flex-none items-center gap-1.5">
+            <span className="text-xs text-gray-500 dark:text-gray-400">目标切换</span>
+            <div className="flex gap-2" role="group" aria-label="切换目标">
+              <Button
+                type="button"
+                small
+                outlined
+                aria-label="切换至左侧目标"
+                title="切换至左侧目标"
+                onClick={() => handleAddToken(roundKey, "额外:左侧目标")}
+              >
+                ←
+              </Button>
+              <Button
+                type="button"
+                small
+                outlined
+                aria-label="切换至右侧目标"
+                title="切换至右侧目标"
+                onClick={() => handleAddToken(roundKey, "额外:右侧目标")}
+              >
+                →
+              </Button>
+            </div>
+          </div>
           <HTMLSelect
             value={form.extraType}
             onChange={(e) =>
@@ -1090,13 +1107,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               style={{ width: 120 }}
             />
           )}
-          <Button onClick={() => handleAddExtraAction(roundKey)}>＋额外</Button>
+          <Button
+            type="button"
+            small
+            className="whitespace-nowrap !min-h-8 !px-3"
+            onClick={() => handleAddExtraAction(roundKey)}
+          >
+            ＋额外
+          </Button>
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <div className="text-sm font-medium">重开设置</div>
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex grow flex-wrap content-center items-center gap-2">
           <HTMLSelect
             value={form.restartType}
             onChange={(e) =>
@@ -1127,7 +1151,14 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               ))}
             </HTMLSelect>
           )}
-          <Button onClick={() => handleAddRestartAction(roundKey)}>＋重开</Button>
+          <Button
+            type="button"
+            small
+            className="whitespace-nowrap !min-h-8 !px-3"
+            onClick={() => handleAddRestartAction(roundKey)}
+          >
+            ＋重开
+          </Button>
         </div>
       </div>
     </div>
