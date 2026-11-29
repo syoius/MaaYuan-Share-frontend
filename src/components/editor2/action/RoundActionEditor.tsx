@@ -170,7 +170,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
           <h3 className="text-lg font-bold">动作序列（{viewLabel}）</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400">{viewDescription}</p>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:w-auto">
           <div className="flex items-center gap-3 flex-wrap justify-end">
             <div className="flex items-center gap-2 flex-wrap">
               {Object.entries(VIEW_MODE_META).map(([key, meta]) => {
@@ -202,14 +202,15 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
               <span>新增回合</span>
             </button>
           </div>
-          <div className="editor-loop-controls flex flex-wrap items-center justify-end gap-y-2 gap-x-3 sm:gap-x-4 text-sm text-gray-600 dark:text-gray-300">
-            <span className="font-medium text-gray-700 dark:text-gray-200 flex-shrink-0 whitespace-nowrap">
+          <div className="editor-loop-controls flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto py-1 text-sm text-gray-600 dark:text-gray-300 sm:w-auto sm:justify-end sm:gap-4 sm:overflow-visible sm:py-0">
+            <span className="flex-none whitespace-nowrap text-xs font-medium text-gray-700 dark:text-gray-200 sm:text-sm">
               生成循环
             </span>
-            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 basis-full sm:basis-auto sm:flex-nowrap">
+            <div className="flex flex-none items-center gap-1 whitespace-nowrap sm:gap-3">
               <span className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">起始</span>
               <NumericInput2
-                containerClassName={`editor-loop-range-input w-20 flex-none sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                containerClassName={`editor-loop-range-input w-10 flex-none max-sm:!px-1 sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                aria-label="起始回合"
                 inputClassName="!text-center"
                 intOnly
                 min={minRound}
@@ -219,10 +220,11 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 onValueChange={(value) => onLoopRangeChange("start", value)}
               />
             </div>
-            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 basis-full sm:basis-auto sm:flex-nowrap">
+            <div className="flex flex-none items-center gap-1 whitespace-nowrap sm:gap-3">
               <span className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">结束</span>
               <NumericInput2
-                containerClassName={`editor-loop-range-input w-20 flex-none sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                containerClassName={`editor-loop-range-input w-10 flex-none max-sm:!px-1 sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                aria-label="结束回合"
                 inputClassName="!text-center"
                 intOnly
                 min={minRound}
@@ -234,7 +236,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
             </div>
             <button
               type="button"
-              className={`editor-round-pill text-sm flex-shrink-0 basis-full sm:basis-auto w-full sm:w-auto justify-center whitespace-nowrap${hasRounds ? "" : " is-disabled"}`}
+              className={`editor-round-pill flex-none whitespace-nowrap max-sm:!gap-1 max-sm:!px-2 max-sm:!text-xs max-sm:[&_svg]:!h-3.5 max-sm:[&_svg]:!w-3.5${hasRounds ? "" : " is-disabled"}`}
               data-variant="teal"
               onClick={onGenerateLoop}
               disabled={!hasRounds}
