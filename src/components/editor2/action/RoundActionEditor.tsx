@@ -379,7 +379,7 @@ const RoundChip: FC<RoundChipProps> = ({
                   onFocus={(event) => event.currentTarget.select()}
                 />
                 <span className="text-xs">毫秒</span>
-                <Button type="submit" small disabled={!validWait}>
+                <Button type="submit" small className="!font-normal" disabled={!validWait}>
                   保存
                 </Button>
               </form>
