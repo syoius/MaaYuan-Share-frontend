@@ -275,6 +275,8 @@ const RoundChip: FC<RoundChipProps> = ({
   isDraggable,
 }) => {
   const basicAction = token ? parseBasicActionToken(token) : null;
+  const canEdit = basicAction !== null && onChangeBasicAction !== undefined;
+  const removeDirectly = canEdit ? undefined : onRemove;
   const cursorClass = isDraggable
     ? "cursor-grab active:cursor-grabbing"
     : onRemove
@@ -286,15 +288,17 @@ const RoundChip: FC<RoundChipProps> = ({
       className={clsx(
         "editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap",
         cursorClass,
-        onRemove && "pr-1.5",
+        removeDirectly && "pr-1.5",
         className,
       )}
       data-variant={variant}
+      data-editable={canEdit || undefined}
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      {basicAction && onChangeBasicAction ? (
+      {canEdit ? (
         <span
+          className="inline-flex"
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -306,6 +310,7 @@ const RoundChip: FC<RoundChipProps> = ({
             minimal
             usePortal
             placement="bottom-start"
+            targetProps={{ className: "!inline-flex" }}
             content={
               <div
                 role="group"
@@ -344,7 +349,7 @@ const RoundChip: FC<RoundChipProps> = ({
           >
             <button
               type="button"
-              className="rounded-sm text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300"
+              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300"
               aria-label={`编辑动作：${label}`}
             >
               {label}
@@ -354,14 +359,14 @@ const RoundChip: FC<RoundChipProps> = ({
       ) : (
         <span className="truncate">{label}</span>
       )}
-      {onRemove ? (
+      {removeDirectly ? (
         <button
           type="button"
           className="ml-2 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 text-slate-500 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70 dark:hover:bg-slate-600/80 dark:text-slate-200"
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            onRemove();
+            removeDirectly();
           }}
           aria-label="移除此动作"
         >

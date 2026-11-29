@@ -88,6 +88,7 @@ it("changes a basic action in place from either view", async () => {
       root.render(createElement(Provider, { store }, createElement(ActionEditor))),
     );
     expect(actionButtons()).toHaveLength(3);
+    expect(host.querySelectorAll('button[aria-label="移除此动作"]')).toHaveLength(1);
 
     await act(async () => actionButtons()[1].click());
     const menu = document.querySelector('[aria-label="选择动作类型"]')!;
@@ -104,6 +105,7 @@ it("changes a basic action in place from either view", async () => {
       (button) => button.textContent === "类表格视图",
     )!;
     await act(async () => tableView.click());
+    expect(host.querySelectorAll('button[aria-label="移除此动作"]')).toHaveLength(1);
     const action = actionButtons().find((button) => button.textContent === "3A")!;
     await act(async () => action.click());
     const circle = document.querySelector<HTMLButtonElement>(

@@ -428,10 +428,12 @@ body,
   --chip-bg: #f4f5fb;
   --chip-border: rgba(148, 163, 184, 0.35);
   --chip-color: #475569;
+  --chip-padding-x: 0.75rem;
+  --chip-padding-y: 0.45rem;
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.45rem 0.75rem;
+  padding: var(--chip-padding-y) var(--chip-padding-x);
   border-radius: 0.875rem;
   border: 1px solid var(--chip-border);
   background: var(--chip-bg);
@@ -442,6 +444,20 @@ body,
   transition: all var(--editor-round-transition);
   cursor: pointer;
   user-select: none;
+}
+
+.editor-round-chip[data-editable='true'] {
+  padding: 0;
+}
+
+.editor-round-chip-edit-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(1.25rem + 2 * var(--chip-padding-y));
+  padding: var(--chip-padding-y) var(--chip-padding-x);
+  border-radius: 0.875rem;
+  line-height: inherit;
 }
 
 .editor-round-chip:focus-visible {
