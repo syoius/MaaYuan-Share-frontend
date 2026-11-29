@@ -301,7 +301,7 @@ const RoundChip: FC<RoundChipProps> = ({
         "editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap",
         cursorClass,
         onRemove && "pr-1.5",
-        hasActionMenu && "md:!pr-1.5",
+        hasActionMenu && "md:!gap-0.5 md:!pr-1.5",
         isTargetSwitch && "max-md:!p-0",
         insertingAfter && "ring-2 ring-blue-500 ring-offset-1",
         className,
@@ -381,7 +381,7 @@ const RoundChip: FC<RoundChipProps> = ({
           >
             <button
               type="button"
-              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300 md:!pr-1"
+              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300 md:!pr-0.5"
               aria-label={canEdit ? `编辑动作：${label}` : `目标切换操作：${label}`}
             >
               {label}
