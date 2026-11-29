@@ -93,7 +93,7 @@ it("changes a basic action in place from either view", async () => {
     await act(async () => actionButtons()[1].click());
     const menu = document.querySelector('[aria-label="选择动作类型"]')!;
     expect(Array.from(menu.querySelectorAll("button"), (button) => button.textContent)).toEqual([
-      "A", "↑", "↓", "圈", "删",
+      "A", "↑", "↓", "圈", "＋", "删",
     ]);
     expect(menu.querySelector('button[aria-pressed="true"]')?.textContent).toBe("↑");
     const attack = menu.querySelector<HTMLButtonElement>('button[aria-label="普攻 A"]')!;
@@ -122,6 +122,71 @@ it("changes a basic action in place from either view", async () => {
     )!;
     await act(async () => remove.click());
     expect(getRound().map(([token]) => token)).toEqual(["1普", "额外:等待:1000", "2下"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("inserts successive actions from the existing controls after the chosen action", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  store.set(editorAtoms.actions, roundActionsToEditorActions({ "1": [["1普"], ["2下"]] }));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const click = async (button: HTMLButtonElement) => act(async () => button.click());
+  const roundTokens = () =>
+    editorActionsToRoundActions(store.get(editorAtoms.actions))["1"].map(([token]) => token);
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    await click(host.querySelector<HTMLButtonElement>('button[aria-label^="编辑动作："]')!);
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="在此动作后插入"]')!);
+
+    const controls = () => host.querySelector("#round-action-controls-1")!;
+    const clickControl = (label: string) =>
+      click(
+        Array.from(controls().querySelectorAll("button")).find((button) => button.textContent === label)!,
+      );
+    expect(controls().querySelector('[role="status"]')?.textContent).toBe("在第 1 个动作后插入");
+
+    const slot = controls().querySelector<HTMLSelectElement>('select[aria-label="基础动作号位"]')!;
+    await act(async () => {
+      slot.value = "4";
+      slot.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await clickControl("圈");
+    await clickControl("←");
+    await clickControl("＋额外");
+    await clickControl("＋重开");
+
+    expect(roundTokens()).toEqual([
+      "1普", "4sp", "额外:左侧目标", "额外:等待:1000", "重开:全灭", "2下",
+    ]);
+    const tableView = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "类表格视图",
+    )!;
+    await click(tableView);
+    expect(controls().querySelector('[role="status"]')?.textContent).toBe("在第 5 个动作后插入");
+
+    await click(
+      host.querySelector<HTMLButtonElement>(
+        'button[aria-label^="在此动作后插入："][aria-label$="切换左侧目标"]',
+      )!,
+    );
+    await clickControl("→");
+    await clickControl("结束插入");
+    await clickControl("A");
+
+    expect(roundTokens()).toEqual([
+      "1普", "4sp", "额外:左侧目标", "额外:右侧目标", "额外:等待:1000", "重开:全灭", "2下", "4普",
+    ]);
+    expect(controls().querySelector('[role="status"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
