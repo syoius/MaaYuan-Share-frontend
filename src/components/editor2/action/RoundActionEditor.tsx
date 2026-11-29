@@ -1082,11 +1082,13 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         </div>
       </div>
 
-      <div className="flex max-w-full min-w-0 flex-col gap-2">
+      <div className="flex max-w-full min-w-0 flex-col gap-2 max-md:basis-full">
         <div className="text-sm font-medium">额外操作</div>
         <div className="flex grow flex-wrap content-center items-center gap-1.5 sm:gap-2">
           <HTMLSelect
-            className="max-sm:w-24 max-sm:[&_select]:w-full"
+            className={
+              form.extraType === "wait" ? "max-sm:w-24 max-sm:[&_select]:w-full" : undefined
+            }
             value={form.extraType}
             onChange={(e) =>
               updateForm(roundKey, {
@@ -1102,7 +1104,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           </HTMLSelect>
           {form.extraType === "wait" && (
             <InputGroup
-              className="w-16 sm:w-[120px]"
+              className="w-20 flex-none max-sm:[&_.bp4-input]:!px-2 sm:w-[120px]"
               value={form.waitMs}
               onChange={(e) => updateForm(roundKey, { waitMs: e.currentTarget.value })}
               type="number"
