@@ -31,6 +31,13 @@ import {
 import { EditorSourceType } from "./types";
 import { CopilotOperation, getLabeledPath } from "./validation/schema";
 
+const SIMING_DELAY_FIELDS = ["attack", "ultimate", "defense", "roundStart"] as const;
+const SIMING_PRESETS = [
+  { id: "fast", delays: { attack: 2000, ultimate: 4000, defense: 2000, roundStart: 2000 } },
+  { id: "normal", delays: DEFAULT_SIMING_ACTION_DELAYS },
+  { id: "slow", delays: { attack: 6000, ultimate: 10000, defense: 6000, roundStart: 6000 } },
+] as const;
+
 interface InfoEditorProps {
   className?: string;
   preLevel?: Operation["preLevel"];
@@ -55,33 +62,19 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
   }, [info.difficulty, setInfo]);
 
   const simingDelays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...info.simingActionDelays };
+  const activePreset = SIMING_PRESETS.find(({ delays }) =>
+    SIMING_DELAY_FIELDS.every((field) => simingDelays[field] === delays[field]),
+  );
 
-  // 司命延迟快捷预设
-  const presetFast = { attack: 2000, ultimate: 4000, defense: 2000 } as const;
-  const presetNormal = { attack: 3000, ultimate: 5000, defense: 3000 } as const;
-  const presetSlow = { attack: 6000, ultimate: 10000, defense: 6000 } as const;
-
-  const isPresetEqual = (
-    a: { attack: number; ultimate: number; defense: number },
-    b: { attack: number; ultimate: number; defense: number },
-  ) => a.attack === b.attack && a.ultimate === b.ultimate && a.defense === b.defense;
-
-  const currentIsFast = isPresetEqual(simingDelays, presetFast);
-  const currentIsNormal = isPresetEqual(simingDelays, presetNormal);
-  const currentIsSlow = isPresetEqual(simingDelays, presetSlow);
-
-  const applyPreset = (
-    preset: "fast" | "normal" | "slow",
-    values: typeof presetFast | typeof presetNormal | typeof presetSlow,
-  ) => {
+  const applyPreset = ({ id, delays }: (typeof SIMING_PRESETS)[number]) => {
     edit(() => {
       setInfo((prev) => {
-        prev.simingActionDelays = { ...prev.simingActionDelays, ...values };
+        prev.simingActionDelays = { ...delays };
       });
       return {
         action: "set-siming-preset",
         desc: i18n.actions.editor2.set_siming_preset,
-        squashBy: "siming-preset-" + preset,
+        squashBy: "siming-preset-" + id,
       };
     });
   };
@@ -664,37 +657,25 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
           <span className="text-xs text-slate-500 whitespace-nowrap">
             {t.components.editor2.InfoEditor.siming_preset_label}
           </span>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsFast && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsFast}
-            intent={currentIsFast ? "primary" : "none"}
-            onClick={() => applyPreset("fast", presetFast)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_fast}
-            <span className="ml-1 opacity-70">(2000/4000/2000)</span>
-          </Tag>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsNormal && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsNormal}
-            intent={currentIsNormal ? "primary" : "none"}
-            onClick={() => applyPreset("normal", presetNormal)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_normal}
-            <span className="ml-1 opacity-70">(3000/5000/3000)</span>
-          </Tag>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsSlow && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsSlow}
-            intent={currentIsSlow ? "primary" : "none"}
-            onClick={() => applyPreset("slow", presetSlow)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_slow}
-            <span className="ml-1 opacity-70">(6000/10000/6000)</span>
-          </Tag>
-          {!(currentIsFast || currentIsNormal || currentIsSlow) && (
+          {SIMING_PRESETS.map((preset) => {
+            const active = preset === activePreset;
+            return (
+              <Tag
+                key={preset.id}
+                className={clsx("editor-preset-tag", active && "editor-preset-tag-active")}
+                interactive
+                minimal={!active}
+                intent={active ? "primary" : "none"}
+                onClick={() => applyPreset(preset)}
+              >
+                {t.components.editor2.InfoEditor[`siming_preset_${preset.id}`]}
+                <span className="ml-1 opacity-70">
+                  ({SIMING_DELAY_FIELDS.map((field) => preset.delays[field]).join("/")})
+                </span>
+              </Tag>
+            );
+          })}
+          {!activePreset && (
             <Tag minimal className="ml-1" intent="none">
               {t.components.editor2.InfoEditor.siming_preset_custom}
             </Tag>
