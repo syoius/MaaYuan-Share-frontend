@@ -287,8 +287,8 @@ const RoundChip: FC<RoundChipProps> = ({
 }) => {
   const basicAction = token ? parseBasicActionToken(token) : null;
   const canEdit = basicAction !== null && onChangeBasicAction !== undefined;
-  const canInsertAfterSwitch = onStartInsertion && isRecorderTargetSwitchToken(token ?? "");
-  const removeDirectly = canEdit ? undefined : onRemove;
+  const isTargetSwitch = onStartInsertion !== undefined && isRecorderTargetSwitchToken(token ?? "");
+  const hasActionMenu = canEdit || isTargetSwitch;
   const cursorClass = isDraggable
     ? "cursor-grab active:cursor-grabbing"
     : onRemove
@@ -300,7 +300,9 @@ const RoundChip: FC<RoundChipProps> = ({
       className={clsx(
         "editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap",
         cursorClass,
-        removeDirectly && "pr-1.5",
+        onRemove && "pr-1.5",
+        hasActionMenu && "md:!pr-1.5",
+        isTargetSwitch && "max-md:!p-0",
         insertingAfter && "ring-2 ring-blue-500 ring-offset-1",
         className,
       )}
@@ -309,9 +311,9 @@ const RoundChip: FC<RoundChipProps> = ({
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      {canEdit ? (
+      {hasActionMenu && (
         <span
-          className="inline-flex"
+          className={canEdit ? "inline-flex" : "inline-flex md:hidden"}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -327,10 +329,10 @@ const RoundChip: FC<RoundChipProps> = ({
             content={
               <div
                 role="group"
-                aria-label="选择动作类型"
+                aria-label={canEdit ? "选择动作类型" : "目标切换操作"}
                 className="flex items-center gap-0.5 p-1 text-sm [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:rounded [&>button]:px-1.5"
               >
-                {BASIC_ACTION_OPTIONS.map(({ value, label, menuLabel }) => (
+                {canEdit && BASIC_ACTION_OPTIONS.map(({ value, label, menuLabel }) => (
                   <button
                     key={value}
                     type="button"
@@ -350,7 +352,10 @@ const RoundChip: FC<RoundChipProps> = ({
                 {onStartInsertion && (
                   <button
                     type="button"
-                    className={clsx(Classes.POPOVER_DISMISS, "hover:bg-black/5 dark:hover:bg-white/10")}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "hover:bg-black/5 dark:hover:bg-white/10 md:hidden",
+                    )}
                     aria-label="在此动作后插入"
                     title="在此动作后插入"
                     onClick={onStartInsertion}
@@ -362,7 +367,10 @@ const RoundChip: FC<RoundChipProps> = ({
                   <button
                     type="button"
                     aria-label="移除此动作"
-                    className={clsx(Classes.POPOVER_DISMISS, "hover:bg-red-500/10 hover:text-red-600")}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "hover:bg-red-500/10 hover:text-red-600 md:hidden",
+                    )}
                     onClick={onRemove}
                   >
                     删
@@ -373,49 +381,53 @@ const RoundChip: FC<RoundChipProps> = ({
           >
             <button
               type="button"
-              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300"
-              aria-label={`编辑动作：${label}`}
+              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300 md:!pr-1"
+              aria-label={canEdit ? `编辑动作：${label}` : `目标切换操作：${label}`}
             >
               {label}
             </button>
           </Popover2>
         </span>
-      ) : (
-        <span className="truncate">{label}</span>
       )}
-      {canInsertAfterSwitch && (
-        <button
-          type="button"
-          className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 hover:bg-white dark:bg-slate-700/70"
-          aria-label={`在此动作后插入：${label}`}
-          title="在此动作后插入"
-          onClick={(event) => {
-            event.stopPropagation();
-            onStartInsertion();
-          }}
+      {!canEdit && (
+        <span className={clsx("truncate", isTargetSwitch && "hidden md:inline")}>{label}</span>
+      )}
+      {(onRemove || (hasActionMenu && onStartInsertion)) && (
+        <span
+          className={clsx(
+            "items-center gap-0.5",
+            hasActionMenu ? "hidden md:inline-flex" : "ml-2 inline-flex",
+          )}
+          onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.stopPropagation();
             }
           }}
         >
-          ＋
-        </button>
+          {hasActionMenu && onStartInsertion && (
+            <button
+              type="button"
+              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70"
+              aria-label={`在此动作后插入：${label}`}
+              title="在此动作后插入"
+              onClick={onStartInsertion}
+            >
+              ＋
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 text-slate-500 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70 dark:hover:bg-slate-600/80 dark:text-slate-200"
+              onClick={onRemove}
+              aria-label="移除此动作"
+            >
+              <Icon icon="small-cross" iconSize={12} />
+            </button>
+          )}
+        </span>
       )}
-      {removeDirectly ? (
-        <button
-          type="button"
-          className="ml-2 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 text-slate-500 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70 dark:hover:bg-slate-600/80 dark:text-slate-200"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            removeDirectly();
-          }}
-          aria-label="移除此动作"
-        >
-          <Icon icon="small-cross" iconSize={12} />
-        </button>
-      ) : null}
     </div>
   );
 };

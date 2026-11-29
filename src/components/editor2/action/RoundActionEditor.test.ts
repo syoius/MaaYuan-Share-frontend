@@ -88,7 +88,12 @@ it("changes a basic action in place from either view", async () => {
       root.render(createElement(Provider, { store }, createElement(ActionEditor))),
     );
     expect(actionButtons()).toHaveLength(3);
-    expect(host.querySelectorAll('button[aria-label="移除此动作"]')).toHaveLength(1);
+    const inlineRemoveButtons = () =>
+      Array.from(host.querySelectorAll('button[aria-label="移除此动作"]'));
+    expect(inlineRemoveButtons()).toHaveLength(4);
+    expect(
+      inlineRemoveButtons().filter((button) => button.parentElement?.classList.contains("md:inline-flex")),
+    ).toHaveLength(3);
 
     await act(async () => actionButtons()[1].click());
     const menu = document.querySelector('[aria-label="选择动作类型"]')!;
@@ -105,7 +110,7 @@ it("changes a basic action in place from either view", async () => {
       (button) => button.textContent === "类表格视图",
     )!;
     await act(async () => tableView.click());
-    expect(host.querySelectorAll('button[aria-label="移除此动作"]')).toHaveLength(1);
+    expect(inlineRemoveButtons()).toHaveLength(4);
     const action = actionButtons().find((button) => button.textContent === "3A")!;
     await act(async () => action.click());
     const circle = document.querySelector<HTMLButtonElement>(
@@ -180,6 +185,19 @@ it("inserts successive actions from the existing controls after the chosen actio
       )!,
     );
     await clickControl("→");
+    await clickControl("结束插入");
+
+    const mobileSwitch = host.querySelector<HTMLButtonElement>(
+      'button[aria-label^="目标切换操作："][aria-label$="切换右侧目标"]',
+    )!;
+    expect(mobileSwitch.closest(".editor-round-chip")?.querySelector("span.md\\:hidden")).not.toBeNull();
+    await click(mobileSwitch);
+    const switchMenu = document.querySelector('[aria-label="目标切换操作"]')!;
+    expect(Array.from(switchMenu.querySelectorAll("button"), (button) => button.textContent)).toEqual([
+      "＋", "删",
+    ]);
+    await click(switchMenu.querySelector<HTMLButtonElement>('button[aria-label="在此动作后插入"]')!);
+    expect(controls().querySelector('[role="status"]')?.textContent).toBe("在第 4 个动作后插入");
     await clickControl("结束插入");
     await clickControl("A");
 
