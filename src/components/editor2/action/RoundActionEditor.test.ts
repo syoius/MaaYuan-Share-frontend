@@ -16,7 +16,7 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
   const store = createStore();
   store.set(editorAtoms.actions, roundActionsToEditorActions({ "1": [["1普"]], "2": [["1普"]] }));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  const toggles = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"));
 
   try {
     await act(async () =>
@@ -27,7 +27,7 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
     await act(async () => toggles()[0].click());
     expect(toggles().map((button) => button.getAttribute("aria-expanded"))).toEqual(["true", "true"]);
 
-    const tableView = [...host.querySelectorAll("button")].find(
+    const tableView = Array.from(host.querySelectorAll("button")).find(
       (button) => button.textContent === "类表格视图",
     )!;
     await act(async () => tableView.click());
@@ -37,10 +37,10 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
     const generalGroup = panel.querySelector('[role="group"][aria-label="无需指定号位"]')!;
     const slotGroup = panel.querySelector('[role="group"][aria-label="按号位检测"]')!;
     expect(generalGroup.querySelector("select")).toBeNull();
-    expect([...generalGroup.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    expect(Array.from(generalGroup.querySelectorAll("button"), (button) => button.textContent)).toEqual([
       "全灭重开", "左上角重开", "无橙星重开", "无紫星重开", "无蓝星重开",
     ]);
-    expect([...slotGroup.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    expect(Array.from(slotGroup.querySelectorAll("button"), (button) => button.textContent)).toEqual([
       "阵亡检测重开", "退场检测重开", "不足2龙气重开", "未被复制重开",
     ]);
     const slot = slotGroup.querySelector("select")!;
@@ -48,11 +48,11 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
       slot.value = "3";
       slot.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const restart = [...slotGroup.querySelectorAll("button")].find(
+    const restart = Array.from(slotGroup.querySelectorAll("button")).find(
       (button) => button.textContent === "阵亡检测重开",
     )!;
     await act(async () => restart.click());
-    const restartAll = [...generalGroup.querySelectorAll("button")].find(
+    const restartAll = Array.from(generalGroup.querySelectorAll("button")).find(
       (button) => button.textContent === "全灭重开",
     )!;
     await act(async () => restartAll.click());
@@ -63,6 +63,63 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
 
     await act(async () => toggles()[1].click());
     expect(toggles().map((button) => button.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("changes a basic action in place from either view", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  const round = [["1普"], ["额外:等待:1000"], ["2大", "目标位:3"], ["2下"]];
+  store.set(editorAtoms.actions, roundActionsToEditorActions({ "1": round }));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const actionButtons = () =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('button[aria-label^="编辑动作："]'));
+  const getRound = () => editorActionsToRoundActions(store.get(editorAtoms.actions))["1"];
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    expect(actionButtons()).toHaveLength(3);
+
+    await act(async () => actionButtons()[1].click());
+    const menu = document.querySelector('[aria-label="选择动作类型"]')!;
+    expect(Array.from(menu.querySelectorAll("button"), (button) => button.textContent)).toEqual([
+      "A", "↑", "↓", "圈", "删",
+    ]);
+    expect(menu.querySelector('button[aria-pressed="true"]')?.textContent).toBe("↑");
+    const attack = menu.querySelector<HTMLButtonElement>('button[aria-label="普攻 A"]')!;
+    await act(async () => attack.click());
+    expect(getRound().map(([token]) => token)).toEqual(["1普", "额外:等待:1000", "2普", "2下"]);
+    expect(getRound()[2]).toContain("目标位:3");
+
+    const tableView = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "类表格视图",
+    )!;
+    await act(async () => tableView.click());
+    const action = actionButtons().find((button) => button.textContent === "3A")!;
+    await act(async () => action.click());
+    const circle = document.querySelector<HTMLButtonElement>(
+      '[aria-label="选择动作类型"] button[aria-label="圈"]',
+    )!;
+    await act(async () => circle.click());
+
+    expect(getRound().map(([token]) => token)).toEqual(["1普", "额外:等待:1000", "2sp", "2下"]);
+    expect(getRound()[2]).toContain("目标位:3");
+
+    await act(async () => actionButtons().find((button) => button.textContent === "3圈")!.click());
+    const remove = document.querySelector<HTMLButtonElement>(
+      '[aria-label="选择动作类型"] button[aria-label="移除此动作"]',
+    )!;
+    await act(async () => remove.click());
+    expect(getRound().map(([token]) => token)).toEqual(["1普", "额外:等待:1000", "2下"]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

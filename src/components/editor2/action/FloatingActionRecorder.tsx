@@ -53,10 +53,7 @@ import type { RecorderRoundItem } from './recordingUtils'
 import type { MappingOptions, RoundActionsInput } from './roundMapping'
 
 type RecorderButtonTone = 'ultimate' | 'normal' | 'defense' | 'sp' | 'extra'
-type RecorderConvertibleTone = Extract<
-  RecorderButtonTone,
-  'ultimate' | 'normal' | 'defense'
->
+type RecorderConvertibleTone = Exclude<RecorderButtonTone, 'extra'>
 
 interface RecorderActionButton {
   key: string
@@ -164,7 +161,15 @@ const RECORDER_ACTION_SYMBOL: Record<RecorderConvertibleTone, string> = {
   ultimate: '大',
   normal: '普',
   defense: '下',
+  sp: 'sp',
 }
+
+const RECORDER_CONVERT_OPTIONS = [
+  { tone: 'ultimate', label: '↑', title: '改为放大' },
+  { tone: 'normal', label: 'A', title: '改为平A' },
+  { tone: 'defense', label: '↓', title: '改为下拉' },
+  { tone: 'sp', label: '圈', title: '改为圈' },
+] as const
 
 const createSlotButtons = (
   tone: Extract<RecorderButtonTone, 'ultimate' | 'normal' | 'defense' | 'sp'>,
@@ -1567,61 +1572,26 @@ export function FloatingActionRecorder({
     const slot = item.display.area === 'slot' ? item.display.slot : undefined
     const slotName =
       slot === undefined ? undefined : slotAssignments?.[slot]?.name?.trim()
-    const actionButtons = (
-      <>
-        <Button
-          small
-          minimal
-          disabled={slot === undefined}
-          className={clsx(
-            Classes.POPOVER_DISMISS,
-            '!h-6 !min-h-6 !w-6 !min-w-6 !p-0 !text-sm !font-semibold',
-          )}
-          title={slot === undefined ? '额外动作不能转换' : '改为放大'}
-          onClick={
-            slot === undefined
-              ? undefined
-              : () => handleConvertToken(round, item.index, slot, 'ultimate')
-          }
-        >
-          {`↑`}
-        </Button>
-        <Button
-          small
-          minimal
-          disabled={slot === undefined}
-          className={clsx(
-            Classes.POPOVER_DISMISS,
-            '!h-6 !min-h-6 !w-6 !min-w-6 !p-0 !text-sm !font-semibold',
-          )}
-          title={slot === undefined ? '额外动作不能转换' : '改为平A'}
-          onClick={
-            slot === undefined
-              ? undefined
-              : () => handleConvertToken(round, item.index, slot, 'normal')
-          }
-        >
-          A
-        </Button>
-        <Button
-          small
-          minimal
-          disabled={slot === undefined}
-          className={clsx(
-            Classes.POPOVER_DISMISS,
-            '!h-6 !min-h-6 !w-6 !min-w-6 !p-0 !text-sm !font-semibold',
-          )}
-          title={slot === undefined ? '额外动作不能转换' : '改为下拉'}
-          onClick={
-            slot === undefined
-              ? undefined
-              : () => handleConvertToken(round, item.index, slot, 'defense')
-          }
-        >
-          {`↓`}
-        </Button>
-      </>
-    )
+    const actionButtons = RECORDER_CONVERT_OPTIONS.map(({ tone, label, title }) => (
+      <Button
+        key={tone}
+        small
+        minimal
+        disabled={slot === undefined}
+        className={clsx(
+          Classes.POPOVER_DISMISS,
+          '!h-6 !min-h-6 !w-6 !min-w-6 !p-0 !text-sm !font-semibold',
+        )}
+        title={slot === undefined ? '额外动作不能转换' : title}
+        onClick={
+          slot === undefined
+            ? undefined
+            : () => handleConvertToken(round, item.index, slot, tone)
+        }
+      >
+        {label}
+      </Button>
+    ))
     return (
       <span
         key={`${round}-${item.index}-${item.token}`}

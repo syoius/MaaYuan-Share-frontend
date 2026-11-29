@@ -1,5 +1,6 @@
 import type { IconName } from "@blueprintjs/core";
-import { Button, Card, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";
+import { Popover2 } from "@blueprintjs/popover2";
 import {
   DndContext,
   DragEndEvent,
@@ -37,6 +38,7 @@ import type { BasicActionSymbol, ChipVariant } from "./tokenUtils";
 import {
   SLOT_KEYS,
   groupTokensBySlotWithExtraAttribution,
+  parseBasicActionToken,
   resolveChipVariant,
 } from "./tokenUtils";
 
@@ -66,10 +68,10 @@ interface RoundFormState {
 
 const SLOT_OPTIONS = [...SLOT_KEYS];
 const BASIC_ACTION_OPTIONS = [
-  { value: "普", label: "A" },
-  { value: "大", label: "↑" },
-  { value: "下", label: "↓" },
-  { value: "sp", label: "圈" },
+  { value: "普", label: "A", menuLabel: "普攻 A" },
+  { value: "大", label: "↑", menuLabel: "大招 ↑" },
+  { value: "下", label: "↓", menuLabel: "下拉 ↓" },
+  { value: "sp", label: "圈", menuLabel: "圈" },
 ] as const;
 const BASIC_ACTION_LABEL_MAP: Record<RoundFormState["basicAction"], string> = {
   普: "A",
@@ -251,7 +253,9 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
 
 interface RoundChipProps {
   label: string;
+  token?: string;
   variant: ChipVariant;
+  onChangeBasicAction?: (symbol: BasicActionSymbol) => void;
   onRemove?: () => void;
   draggableAttributes?: DraggableAttributes;
   draggableListeners?: SyntheticListenerMap;
@@ -261,13 +265,16 @@ interface RoundChipProps {
 
 const RoundChip: FC<RoundChipProps> = ({
   label,
+  token,
   variant,
+  onChangeBasicAction,
   onRemove,
   draggableAttributes,
   draggableListeners,
   className,
   isDraggable,
 }) => {
+  const basicAction = token ? parseBasicActionToken(token) : null;
   const cursorClass = isDraggable
     ? "cursor-grab active:cursor-grabbing"
     : onRemove
@@ -286,7 +293,67 @@ const RoundChip: FC<RoundChipProps> = ({
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      <span className="truncate">{label}</span>
+      {basicAction && onChangeBasicAction ? (
+        <span
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+            }
+          }}
+        >
+          <Popover2
+            minimal
+            usePortal
+            placement="bottom-start"
+            content={
+              <div
+                role="group"
+                aria-label="选择动作类型"
+                className="flex items-center gap-0.5 p-1 text-sm [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:rounded [&>button]:px-1.5"
+              >
+                {BASIC_ACTION_OPTIONS.map(({ value, label, menuLabel }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={menuLabel}
+                    aria-pressed={value === basicAction.symbol}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      value === basicAction.symbol
+                        ? "bg-[color-mix(in_srgb,var(--maayuan-accent,#8b5cf6)_18%,transparent)]"
+                        : "hover:bg-black/5 dark:hover:bg-white/10",
+                    )}
+                    onClick={() => onChangeBasicAction(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {onRemove && (
+                  <button
+                    type="button"
+                    aria-label="移除此动作"
+                    className={clsx(Classes.POPOVER_DISMISS, "hover:bg-red-500/10 hover:text-red-600")}
+                    onClick={onRemove}
+                  >
+                    删
+                  </button>
+                )}
+              </div>
+            }
+          >
+            <button
+              type="button"
+              className="rounded-sm text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300"
+              aria-label={`编辑动作：${label}`}
+            >
+              {label}
+            </button>
+          </Popover2>
+        </span>
+      ) : (
+        <span className="truncate">{label}</span>
+      )}
       {onRemove ? (
         <button
           type="button"
@@ -661,6 +728,25 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         ensureRoundKey(roundKey, next);
         next[roundKey].push([token]);
         return next;
+      });
+    },
+    [applyRoundActions],
+  );
+
+  const handleChangeBasicAction = useCallback(
+    (roundKey: string, index: number, symbol: BasicActionSymbol) => {
+      applyRoundActions((current) => {
+        const entry = current[roundKey]?.[index];
+        if (!entry) {
+          return current;
+        }
+        const action = parseBasicActionToken(entry[0]);
+        if (!action || action.symbol === symbol) {
+          return current;
+        }
+        const round = [...current[roundKey]];
+        round[index] = [`${action.slot}${symbol}`, ...entry.slice(1)];
+        return { ...current, [roundKey]: round };
       });
     },
     [applyRoundActions],
@@ -1299,7 +1385,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                     }) => (
                                       <RoundChip
                                         label={formatTokenLabel(entry[0] ?? "")}
+                                        token={entry[0]}
                                         variant={resolveChipVariant(entry[0] ?? "")}
+                                        onChangeBasicAction={(symbol) =>
+                                          handleChangeBasicAction(roundKey, index, symbol)
+                                        }
                                         onRemove={() => handleRemoveToken(roundKey, index)}
                                         draggableAttributes={actionAttributes}
                                         draggableListeners={actionListeners}
@@ -1418,7 +1508,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                             <RoundChip
                                               key={`${roundKey}-${slot}-${entry.index}-${entry.token}`}
                                               label={summaryLabel}
+                                              token={entry.token}
                                               variant={resolveChipVariant(entry.token)}
+                                              onChangeBasicAction={(symbol) =>
+                                                handleChangeBasicAction(roundKey, entry.index, symbol)
+                                              }
                                               onRemove={() =>
                                                 handleRemoveToken(roundKey, entry.index)
                                               }
