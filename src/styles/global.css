@@ -214,6 +214,24 @@ body,
   height: 18px;
 }
 
+@media (max-width: 767px) {
+  .editor-view-controls .editor-round-pill {
+    --editor-round-pill-padding-x: clamp(6px, 2vw, 8px);
+    --editor-round-pill-padding-y: 4px;
+    --editor-round-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+    --editor-round-hover-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+    min-height: 40px;
+    gap: 4px;
+    font-size: clamp(0.75rem, 3.6vw, 0.875rem);
+    white-space: nowrap;
+  }
+
+  .editor-view-controls .editor-round-pill svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .editor-round-pill:hover {
   box-shadow: var(--editor-round-hover-shadow);
   transform: translateY(-1px);

@@ -169,8 +169,8 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
           <p className="text-sm text-gray-500 dark:text-gray-400">{viewDescription}</p>
         </div>
         <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:w-auto">
-          <div className="flex items-center gap-3 flex-wrap justify-end">
-            <div className="flex items-center gap-2 flex-wrap">
+          <div className="editor-view-controls flex flex-wrap items-center gap-1.5 max-md:self-start md:justify-end md:gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
               {Object.entries(VIEW_MODE_META).map(([key, meta]) => {
                 const mode = key as ActionViewMode;
                 const active = viewMode === mode;
@@ -1021,44 +1021,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
 
   const renderActionControls = (roundKey: string, form: RoundFormState) => (
     <div className="flex flex-wrap items-stretch gap-4">
-      <div className="flex flex-col gap-2">
-        <div className="text-sm font-medium">基础动作</div>
-        <div className="flex grow flex-wrap content-center items-center gap-2">
-          <HTMLSelect
-            value={form.slot}
-            onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
-          >
-            {SLOT_OPTIONS.map((value) => (
-              <option key={value} value={value}>
-                {value} 号位
-              </option>
-            ))}
-          </HTMLSelect>
-          <div className="flex flex-wrap gap-2">
-            {BASIC_ACTION_OPTIONS.map((option) => {
-              const isActive = form.basicAction === option.value;
-              return (
-                <Button
-                  key={option.value}
-                  small
-                  outlined={!isActive}
-                  intent={isActive ? "primary" : undefined}
-                  onClick={() => handleAddBasicAction(roundKey, option.value)}
-                >
-                  {option.label}
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="text-sm font-medium">额外操作</div>
-        <div className="flex grow flex-wrap content-center items-center gap-2">
-          <div className="flex flex-none items-center gap-1.5">
-            <span className="text-xs text-gray-500 dark:text-gray-400">目标切换</span>
-            <div className="flex gap-2" role="group" aria-label="切换目标">
+      <div className="flex max-w-full min-w-0 items-stretch gap-6 overflow-x-auto sm:gap-5">
+        <div className="flex flex-none flex-col gap-2">
+          <div className="text-sm font-medium">目标切换</div>
+          <div className="flex grow items-center">
+            <div className="flex gap-1.5 sm:gap-2" role="group" aria-label="切换目标">
               <Button
                 type="button"
                 small
@@ -1081,7 +1048,45 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               </Button>
             </div>
           </div>
+        </div>
+        <div className="flex flex-none flex-col gap-2">
+          <div className="text-sm font-medium">基础动作</div>
+          <div className="flex grow items-center gap-1.5 sm:gap-2">
+            <HTMLSelect
+              value={form.slot}
+              onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
+            >
+              {SLOT_OPTIONS.map((value) => (
+                <option key={value} value={value}>
+                  {value} 号位
+                </option>
+              ))}
+            </HTMLSelect>
+            <div className="flex gap-1.5 sm:gap-2">
+              {BASIC_ACTION_OPTIONS.map((option) => {
+                const isActive = form.basicAction === option.value;
+                return (
+                  <Button
+                    key={option.value}
+                    small
+                    outlined={!isActive}
+                    intent={isActive ? "primary" : undefined}
+                    onClick={() => handleAddBasicAction(roundKey, option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex max-w-full min-w-0 flex-col gap-2">
+        <div className="text-sm font-medium">额外操作</div>
+        <div className="flex grow flex-wrap content-center items-center gap-1.5 sm:gap-2">
           <HTMLSelect
+            className="max-sm:w-24 max-sm:[&_select]:w-full"
             value={form.extraType}
             onChange={(e) =>
               updateForm(roundKey, {
@@ -1095,22 +1100,21 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               </option>
             ))}
           </HTMLSelect>
-          {/* 移除“再次行动”额外操作选项 */}
           {form.extraType === "wait" && (
             <InputGroup
+              className="w-16 sm:w-[120px]"
               value={form.waitMs}
               onChange={(e) => updateForm(roundKey, { waitMs: e.currentTarget.value })}
               type="number"
               min={0}
               step={1000}
               placeholder="毫秒"
-              style={{ width: 120 }}
             />
           )}
           <Button
             type="button"
             small
-            className="whitespace-nowrap !min-h-8 !px-3"
+            className="whitespace-nowrap !min-h-8 !px-2 sm:!px-3"
             onClick={() => handleAddExtraAction(roundKey)}
           >
             ＋额外
