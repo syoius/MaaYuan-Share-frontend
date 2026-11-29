@@ -1,5 +1,5 @@
 import type { IconName } from "@blueprintjs/core";
-import { Button, Card, Classes, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLSelect, Icon, InputGroup, Menu, MenuItem } from "@blueprintjs/core";
 import { Popover2 } from "@blueprintjs/popover2";
 import {
   DndContext,
@@ -112,6 +112,10 @@ const SLOT_RESTART_TYPES: ReadonlySet<RoundFormState["restartType"]> = new Set([
   "bird",
 ]);
 const DEFAULT_WAIT_MS = 1000;
+const FULL_RESTART_TOKEN = "重开:全灭";
+
+const hasFullRestart = (entries: string[][]) =>
+  entries.some(([token]) => token === FULL_RESTART_TOKEN);
 
 const ROUND_LIMIT = 50;
 
@@ -152,6 +156,7 @@ interface ActionEditorHeaderProps {
   hasRounds: boolean;
   onLoopRangeChange: (field: "start" | "end", value: number) => void;
   onAddRound: () => void;
+  onAddFullRestartToAllRounds: () => void;
   onGenerateLoop: () => void;
 }
 
@@ -165,6 +170,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
   hasRounds,
   onLoopRangeChange,
   onAddRound,
+  onAddFullRestartToAllRounds,
   onGenerateLoop,
 }) => {
   const viewMeta = VIEW_MODE_META[viewMode];
@@ -200,15 +206,32 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 );
               })}
             </div>
-            <button
-              type="button"
-              className="editor-round-pill text-sm flex-shrink-0"
-              data-variant="warm"
-              onClick={onAddRound}
-            >
-              <Icon icon="add" />
-              <span>新增回合</span>
-            </button>
+            <div className="flex flex-none items-center gap-0.5">
+              <button
+                type="button"
+                className="editor-round-pill text-sm flex-shrink-0"
+                data-variant="warm"
+                onClick={onAddRound}
+              >
+                <Icon icon="add" />
+                <span>新增回合</span>
+              </button>
+              <Popover2
+                minimal
+                placement="bottom-end"
+                content={
+                  <Menu>
+                    <MenuItem
+                      text="全局全灭重开"
+                      disabled={!hasRounds}
+                      onClick={onAddFullRestartToAllRounds}
+                    />
+                  </Menu>
+                }
+              >
+                <Button type="button" small minimal icon="more" aria-label="批量操作" title="批量操作" />
+              </Popover2>
+            </div>
           </div>
           <div className="editor-loop-controls flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto py-1 text-sm text-gray-600 dark:text-gray-300 sm:w-auto sm:justify-end sm:gap-4 sm:overflow-visible sm:py-0">
             <span className="flex-none whitespace-nowrap text-xs font-medium text-gray-700 dark:text-gray-200 sm:text-sm">
@@ -864,6 +887,33 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     });
   }, [applyRoundActions]);
 
+  const handleAddFullRestartToAllRounds = useCallback(() => {
+    const rounds = Object.values(roundActions);
+    if (rounds.length === 0) {
+      return;
+    }
+    const skipped = rounds.filter(hasFullRestart).length;
+    const added = rounds.length - skipped;
+
+    if (added === 0) {
+      AppToaster.show({ message: "所有回合都已有全灭重开" });
+      return;
+    }
+
+    applyRoundActions((current) => {
+      for (const entries of Object.values(current)) {
+        if (!hasFullRestart(entries)) {
+          entries.push([FULL_RESTART_TOKEN]);
+        }
+      }
+      return current;
+    });
+    AppToaster.show({
+      message: `已为 ${added} 个回合添加全灭重开${skipped ? `，跳过 ${skipped} 个已有回合` : ""}`,
+      intent: "success",
+    });
+  }, [applyRoundActions, roundActions]);
+
   const handleRemoveRound = useCallback(
     (roundKey: string) => {
       setInsertionPoint(null);
@@ -1026,7 +1076,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           token = "重开:检测" + slot + "号位鹦鹉";
           break;
         default:
-          token = "重开:全灭";
+          token = FULL_RESTART_TOKEN;
           break;
       }
       handleAddToken(roundKey, token);
@@ -1178,7 +1228,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     if (token === "重开:左上角") {
       return "左上角重开";
     }
-    if (token === "重开:全灭") {
+    if (token === FULL_RESTART_TOKEN) {
       return "全灭重开";
     }
     if (token.startsWith("重开:检测")) {
@@ -1506,6 +1556,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         hasRounds={hasRounds}
         onLoopRangeChange={handleLoopRangeChange}
         onAddRound={handleAddRound}
+        onAddFullRestartToAllRounds={handleAddFullRestartToAllRounds}
         onGenerateLoop={handleGenerateLoop}
       />
 

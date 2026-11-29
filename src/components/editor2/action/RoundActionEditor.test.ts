@@ -3,11 +3,71 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import { editorAtoms } from "../editor-state";
+import { AppToaster } from "../../Toaster";
+import { editorAtoms, historyAtom } from "../editor-state";
 import { ActionEditor } from "./RoundActionEditor";
 import { editorActionsToRoundActions, roundActionsToEditorActions } from "./roundMapping";
 
 vi.mock("./FloatingActionRecorder", () => ({ FloatingActionRecorder: () => null }));
+
+it("adds full restart to every existing round once and undoes the batch in one step", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  const initialRounds = { "1": [["1普"]], "2": [["重开:全灭"], ["2大"]] };
+  store.set(editorAtoms.actions, roundActionsToEditorActions(initialRounds));
+  const showToast = vi.spyOn(AppToaster, "show").mockReturnValue("batch-restart");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const readTokens = () => Object.fromEntries(
+    Object.entries(editorActionsToRoundActions(store.get(editorAtoms.actions))).map(
+      ([round, entries]) => [round, entries.map(([token]) => token)],
+    ),
+  );
+  const addBatch = async () => {
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="批量操作"]')!;
+    await act(async () => trigger.click());
+    const action = Array.from(document.querySelectorAll<HTMLElement>(".bp4-menu-item")).find(
+      (item) => item.textContent === "全局全灭重开",
+    )!;
+    await act(async () => action.click());
+  };
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    const addRound = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "新增回合",
+    )!;
+    await act(async () => addRound.click());
+    const historyBefore = store.get(historyAtom).index;
+
+    await addBatch();
+    expect(readTokens()).toEqual({
+      "1": ["1普", "重开:全灭"],
+      "2": ["重开:全灭", "2大"],
+      "3": ["重开:全灭"],
+    });
+    expect(store.get(historyAtom).index).toBe(historyBefore + 1);
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+      message: "已为 2 个回合添加全灭重开，跳过 1 个已有回合",
+    }));
+
+    await addBatch();
+    expect(store.get(historyAtom).index).toBe(historyBefore + 1);
+    expect(showToast).toHaveBeenLastCalledWith({ message: "所有回合都已有全灭重开" });
+
+    await act(async () => store.set(historyAtom, (history) => ({ ...history, index: historyBefore })));
+    expect(readTokens()).toEqual({ "1": ["1普"], "2": ["重开:全灭", "2大"] });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    showToast.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("opens restart shortcuts across rounds and adds the selected restart to the clicked round", async () => {
   const host = document.createElement("div");
@@ -16,7 +76,8 @@ it("opens restart shortcuts across rounds and adds the selected restart to the c
   const store = createStore();
   store.set(editorAtoms.actions, roundActionsToEditorActions({ "1": [["1普"]], "2": [["1普"]] }));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const toggles = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"));
+  const toggles = () =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('button[aria-controls^="restart-controls-"]'));
 
   try {
     await act(async () =>
