@@ -255,3 +255,46 @@ it("edits a wait in place from either view and accepts zero or a custom duration
     vi.unstubAllGlobals();
   }
 });
+
+it("changes the slot of a detection restart without changing the condition or its position", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  store.set(
+    editorAtoms.actions,
+    roundActionsToEditorActions({
+      "1": [["1普"], ["重开:检测2号位龙气"], ["重开:全灭"], ["5下"]],
+    }),
+  );
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const switchSlot = async (previous: string, slot: string) => {
+    const triggers = host.querySelectorAll<HTMLButtonElement>('button[aria-label^="编辑重开号位："]');
+    expect(triggers).toHaveLength(1);
+    await act(async () => triggers[0].click());
+    const options = document.querySelector('[aria-label="切换重开号位"]')!;
+    expect(Array.from(options.querySelectorAll("button"), (button) => button.textContent)).toEqual([
+      "1", "2", "3", "4", "5",
+    ]);
+    expect(options.querySelector('[aria-pressed="true"]')?.textContent).toBe(previous);
+    await act(async () => options.querySelector<HTMLButtonElement>(`[aria-label="${slot} 号位"]`)!.click());
+    return editorActionsToRoundActions(store.get(editorAtoms.actions))["1"].map(([token]) => token);
+  };
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    expect(await switchSlot("2", "5")).toEqual(["1普", "重开:检测5号位龙气", "重开:全灭", "5下"]);
+    const tableView = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "类表格视图",
+    )!;
+    await act(async () => tableView.click());
+    expect(await switchSlot("5", "1")).toEqual(["1普", "重开:检测1号位龙气", "重开:全灭", "5下"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

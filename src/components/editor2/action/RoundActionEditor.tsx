@@ -40,6 +40,7 @@ import {
   SLOT_KEYS,
   groupTokensBySlotWithExtraAttribution,
   parseBasicActionToken,
+  parseSlotRestartToken,
   resolveChipVariant,
 } from "./tokenUtils";
 
@@ -289,6 +290,8 @@ const RoundChip: FC<RoundChipProps> = ({
   const canEdit = basicAction !== null && onReplaceToken !== undefined;
   const waitMs = token?.match(/^额外:等待:(\d+)$/)?.[1];
   const canEditWait = waitMs !== undefined && onReplaceToken !== undefined;
+  const slotRestart = token ? parseSlotRestartToken(token) : null;
+  const canEditRestart = slotRestart !== null && onReplaceToken !== undefined;
   const [waitEditorOpen, setWaitEditorOpen] = useState(false);
   const [waitDraft, setWaitDraft] = useState("");
   const validWait = /^\d+$/.test(waitDraft) && Number.isSafeInteger(Number(waitDraft));
@@ -316,7 +319,7 @@ const RoundChip: FC<RoundChipProps> = ({
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      {(hasQuickControls || canEditWait) && (
+      {(hasQuickControls || canEditWait || canEditRestart) && (
         <span
           className={isTargetSwitch ? "inline-flex md:hidden" : "inline-flex"}
           onClick={(event) => event.stopPropagation()}
@@ -371,6 +374,27 @@ const RoundChip: FC<RoundChipProps> = ({
                   保存
                 </Button>
               </form>
+            ) : canEditRestart ? (
+              <div role="group" aria-label="切换重开号位" className="flex items-center gap-0.5 p-1 text-sm">
+                {SLOT_KEYS.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    aria-label={`${slot} 号位`}
+                    aria-pressed={slot === slotRestart.slot}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "min-h-7 min-w-7 rounded px-1.5",
+                      slot === slotRestart.slot
+                        ? "bg-[color-mix(in_srgb,var(--maayuan-accent,#8b5cf6)_18%,transparent)]"
+                        : "hover:bg-black/5 dark:hover:bg-white/10",
+                    )}
+                    onClick={() => onReplaceToken(`重开:检测${slot}号位${slotRestart.condition}`)}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
             ) : (
               <div
                 role="group"
@@ -428,14 +452,16 @@ const RoundChip: FC<RoundChipProps> = ({
               type="button"
               className={clsx(
                 "text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300",
-                !canEditWait && "editor-round-chip-edit-trigger md:!pr-0.5",
+                hasQuickControls && "editor-round-chip-edit-trigger md:!pr-0.5",
               )}
               aria-label={
                 canEditWait
                   ? `编辑等待：${label}`
-                  : canEdit
-                    ? `编辑动作：${label}`
-                    : `目标切换操作：${label}`
+                  : canEditRestart
+                    ? `编辑重开号位：${label}`
+                    : canEdit
+                      ? `编辑动作：${label}`
+                      : `目标切换操作：${label}`
               }
             >
               {label}
@@ -443,7 +469,7 @@ const RoundChip: FC<RoundChipProps> = ({
           </Popover2>
         </span>
       )}
-      {!canEdit && !canEditWait && (
+      {!canEdit && !canEditWait && !canEditRestart && (
         <span className={clsx("truncate", isTargetSwitch && "hidden md:inline")}>{label}</span>
       )}
       {(onRemove || (hasQuickControls && onStartInsertion)) && (

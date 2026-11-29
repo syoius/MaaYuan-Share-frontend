@@ -32,6 +32,11 @@ export function parseBasicActionToken(rawToken: string) {
   return match ? { slot: match[1] as SlotKey, symbol: match[2] as BasicActionSymbol } : null;
 }
 
+export function parseSlotRestartToken(rawToken: string) {
+  const match = rawToken.trim().match(/^重开:检测([1-5])号位(阵亡|退场|鹦鹉|龙气)$/);
+  return match ? { slot: match[1] as SlotKey, condition: match[2] } : null;
+}
+
 export function extractSlotFromToken(rawToken: string): SlotKey | null {
   const token = rawToken.trim();
   if (!token) {
@@ -53,16 +58,7 @@ export function extractSlotFromToken(rawToken: string): SlotKey | null {
     return null;
   }
 
-  if (token.startsWith("重开:检测")) {
-    const detectionMatch = token.match(
-      /^重开:检测([1-5])号位(?:阵亡|退场|鹦鹉|龙气)$/,
-    );
-    if (detectionMatch) {
-      return detectionMatch[1] as SlotKey;
-    }
-  }
-
-  return null;
+  return parseSlotRestartToken(token)?.slot ?? null;
 }
 
 export function groupTokensBySlot(actions: string[][]): {
