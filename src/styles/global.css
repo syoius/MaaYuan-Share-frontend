@@ -586,6 +586,12 @@ body.theme-maayuan .bp4-button-group.bp4-minimal .bp4-button:hover {
   background-color: rgba(215, 137, 53, 0.14);
 }
 
+body.theme-maayuan
+  .bp4-button-group.bp4-minimal
+  .game-filter-button[aria-pressed='true'] {
+  background-color: rgba(215, 137, 53, 0.2);
+}
+
 body.theme-maayuan .bp4-button-group.bp4-minimal .bp4-icon {
   color: currentColor;
 }
