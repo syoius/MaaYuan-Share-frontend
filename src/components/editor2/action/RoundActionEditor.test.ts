@@ -211,3 +211,47 @@ it("inserts successive actions from the existing controls after the chosen actio
     vi.unstubAllGlobals();
   }
 });
+
+it("edits a wait in place from either view and accepts zero or a custom duration", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  store.set(
+    editorAtoms.actions,
+    roundActionsToEditorActions({ "1": [["1普"], ["额外:等待:1000"], ["2大"]] }),
+  );
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const editWait = async (previous: string, duration: string) => {
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label^="编辑等待："]')!;
+    await act(async () => trigger.click());
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="编辑等待时间"]')!;
+    const input = form.querySelector("input")!;
+    expect(input.value).toBe(previous);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, duration);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => form.querySelector("button")!.click());
+
+    return editorActionsToRoundActions(store.get(editorAtoms.actions))["1"].map(([token]) => token);
+  };
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    expect(await editWait("1000", "2500")).toEqual(["1普", "额外:等待:2500", "2大"]);
+
+    const tableView = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "类表格视图",
+    )!;
+    await act(async () => tableView.click());
+    expect(await editWait("2500", "0")).toEqual(["1普", "额外:等待:0", "2大"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

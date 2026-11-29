@@ -262,7 +262,7 @@ interface RoundChipProps {
   label: string;
   token?: string;
   variant: ChipVariant;
-  onChangeBasicAction?: (symbol: BasicActionSymbol) => void;
+  onReplaceToken?: (token: string) => void;
   onStartInsertion?: () => void;
   insertingAfter?: boolean;
   onRemove?: () => void;
@@ -276,7 +276,7 @@ const RoundChip: FC<RoundChipProps> = ({
   label,
   token,
   variant,
-  onChangeBasicAction,
+  onReplaceToken,
   onStartInsertion,
   insertingAfter,
   onRemove,
@@ -286,9 +286,14 @@ const RoundChip: FC<RoundChipProps> = ({
   isDraggable,
 }) => {
   const basicAction = token ? parseBasicActionToken(token) : null;
-  const canEdit = basicAction !== null && onChangeBasicAction !== undefined;
+  const canEdit = basicAction !== null && onReplaceToken !== undefined;
+  const waitMs = token?.match(/^额外:等待:(\d+)$/)?.[1];
+  const canEditWait = waitMs !== undefined && onReplaceToken !== undefined;
+  const [waitEditorOpen, setWaitEditorOpen] = useState(false);
+  const [waitDraft, setWaitDraft] = useState("");
+  const validWait = /^\d+$/.test(waitDraft) && Number.isSafeInteger(Number(waitDraft));
   const isTargetSwitch = onStartInsertion !== undefined && isRecorderTargetSwitchToken(token ?? "");
-  const hasActionMenu = canEdit || isTargetSwitch;
+  const hasQuickControls = canEdit || isTargetSwitch;
   const cursorClass = isDraggable
     ? "cursor-grab active:cursor-grabbing"
     : onRemove
@@ -301,7 +306,7 @@ const RoundChip: FC<RoundChipProps> = ({
         "editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap",
         cursorClass,
         onRemove && "pr-1.5",
-        hasActionMenu && "md:!gap-0.5 md:!pr-1.5",
+        hasQuickControls && "md:!gap-0.5 md:!pr-1.5",
         isTargetSwitch && "max-md:!p-0",
         insertingAfter && "ring-2 ring-blue-500 ring-offset-1",
         className,
@@ -311,9 +316,9 @@ const RoundChip: FC<RoundChipProps> = ({
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      {hasActionMenu && (
+      {(hasQuickControls || canEditWait) && (
         <span
-          className={canEdit ? "inline-flex" : "inline-flex md:hidden"}
+          className={isTargetSwitch ? "inline-flex md:hidden" : "inline-flex"}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -326,7 +331,47 @@ const RoundChip: FC<RoundChipProps> = ({
             usePortal
             placement="bottom-start"
             targetProps={{ className: "!inline-flex" }}
-            content={
+            isOpen={canEditWait ? waitEditorOpen : undefined}
+            onInteraction={
+              canEditWait
+                ? (open) => {
+                    if (open) {
+                      setWaitDraft(waitMs);
+                    }
+                    setWaitEditorOpen(open);
+                  }
+                : undefined
+            }
+            content={canEditWait ? (
+              <form
+                noValidate
+                aria-label="编辑等待时间"
+                className="flex items-center gap-2 p-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (validWait) {
+                    onReplaceToken(`额外:等待:${Number(waitDraft)}`);
+                    setWaitEditorOpen(false);
+                  }
+                }}
+              >
+                <InputGroup
+                  autoFocus
+                  type="number"
+                  min={0}
+                  step={1000}
+                  className="w-24"
+                  aria-label="等待时间（毫秒）"
+                  value={waitDraft}
+                  onChange={(event) => setWaitDraft(event.currentTarget.value)}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <span className="text-xs">毫秒</span>
+                <Button type="submit" small disabled={!validWait}>
+                  保存
+                </Button>
+              </form>
+            ) : (
               <div
                 role="group"
                 aria-label={canEdit ? "选择动作类型" : "目标切换操作"}
@@ -344,7 +389,7 @@ const RoundChip: FC<RoundChipProps> = ({
                         ? "bg-[color-mix(in_srgb,var(--maayuan-accent,#8b5cf6)_18%,transparent)]"
                         : "hover:bg-black/5 dark:hover:bg-white/10",
                     )}
-                    onClick={() => onChangeBasicAction(value)}
+                    onClick={() => onReplaceToken(`${basicAction.slot}${value}`)}
                   >
                     {label}
                   </button>
@@ -377,26 +422,35 @@ const RoundChip: FC<RoundChipProps> = ({
                   </button>
                 )}
               </div>
-            }
+            )}
           >
             <button
               type="button"
-              className="editor-round-chip-edit-trigger text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300 md:!pr-0.5"
-              aria-label={canEdit ? `编辑动作：${label}` : `目标切换操作：${label}`}
+              className={clsx(
+                "text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300",
+                !canEditWait && "editor-round-chip-edit-trigger md:!pr-0.5",
+              )}
+              aria-label={
+                canEditWait
+                  ? `编辑等待：${label}`
+                  : canEdit
+                    ? `编辑动作：${label}`
+                    : `目标切换操作：${label}`
+              }
             >
               {label}
             </button>
           </Popover2>
         </span>
       )}
-      {!canEdit && (
+      {!canEdit && !canEditWait && (
         <span className={clsx("truncate", isTargetSwitch && "hidden md:inline")}>{label}</span>
       )}
-      {(onRemove || (hasActionMenu && onStartInsertion)) && (
+      {(onRemove || (hasQuickControls && onStartInsertion)) && (
         <span
           className={clsx(
             "items-center gap-0.5",
-            hasActionMenu ? "hidden md:inline-flex" : "ml-2 inline-flex",
+            hasQuickControls ? "hidden md:inline-flex" : "ml-2 inline-flex",
           )}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
@@ -405,7 +459,7 @@ const RoundChip: FC<RoundChipProps> = ({
             }
           }}
         >
-          {hasActionMenu && onStartInsertion && (
+          {hasQuickControls && onStartInsertion && (
             <button
               type="button"
               className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 font-bold hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70"
@@ -816,21 +870,25 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     [activeInsertion, applyRoundActions],
   );
 
-  const handleChangeBasicAction = useCallback(
-    (roundKey: string, index: number, symbol: BasicActionSymbol) => {
+  const handleReplaceToken = useCallback(
+    (roundKey: string, index: number, token: string, replacement: string) => {
+      if (token === replacement) {
+        return;
+      }
       applyRoundActions((current) => {
         const entry = current[roundKey]?.[index];
-        if (!entry) {
-          return current;
-        }
-        const action = parseBasicActionToken(entry[0]);
-        if (!action || action.symbol === symbol) {
+        if (!entry || entry[0] !== token) {
           return current;
         }
         const round = [...current[roundKey]];
-        round[index] = [`${action.slot}${symbol}`, ...entry.slice(1)];
+        round[index] = [replacement, ...entry.slice(1)];
         return { ...current, [roundKey]: round };
       });
+      setInsertionPoint((point) =>
+        point?.roundKey === roundKey && point.index === index && point.token === token
+          ? { ...point, token: replacement }
+          : point,
+      );
     },
     [applyRoundActions],
   );
@@ -1487,8 +1545,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                         label={formatTokenLabel(entry[0] ?? "")}
                                         token={entry[0]}
                                         variant={resolveChipVariant(entry[0] ?? "")}
-                                        onChangeBasicAction={(symbol) =>
-                                          handleChangeBasicAction(roundKey, index, symbol)
+                                        onReplaceToken={(token) =>
+                                          handleReplaceToken(roundKey, index, entry[0], token)
                                         }
                                         onStartInsertion={() =>
                                           startInsertion(roundKey, index, entry[0])
@@ -1617,8 +1675,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                               label={summaryLabel}
                                               token={entry.token}
                                               variant={resolveChipVariant(entry.token)}
-                                              onChangeBasicAction={(symbol) =>
-                                                handleChangeBasicAction(roundKey, entry.index, symbol)
+                                              onReplaceToken={(token) =>
+                                                handleReplaceToken(roundKey, entry.index, entry.token, token)
                                               }
                                               onStartInsertion={() =>
                                                 startInsertion(roundKey, entry.index, entry.token)
@@ -1672,6 +1730,9 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                       label={summaryLabel}
                                       token={entry.token}
                                       variant={resolveChipVariant(entry.token)}
+                                      onReplaceToken={(token) =>
+                                        handleReplaceToken(roundKey, entry.index, entry.token, token)
+                                      }
                                       onRemove={() => handleRemoveToken(roundKey, entry.index)}
                                       onStartInsertion={() =>
                                         startInsertion(roundKey, entry.index, entry.token)
