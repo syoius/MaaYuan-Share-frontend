@@ -7,6 +7,7 @@ import {
   DEFAULT_SIMING_ATTACK_DELAY,
   DEFAULT_SIMING_DEFENSE_DELAY,
   DEFAULT_SIMING_ULTIMATE_DELAY,
+  normalizeSimingRoundStartDelay,
   SimingActionDelays,
 } from "./siming/constants";
 import { normalizeRecTargetOffset } from "./siming/recTargetOffset";
@@ -348,18 +349,12 @@ function applyDelayFromToken(
   }
 }
 
-function createCustomDelayNode(delays: SimingActionDelays): SimingActionConfig {
-  const normalize = (value: number | undefined, fallback: number) => {
-    const numberLike = Number(value);
-    const normalized =
-      Number.isFinite(numberLike) && numberLike >= 0 ? Math.round(numberLike) : fallback;
-    return String(normalized);
-  };
-
+function createCustomDelayNode(delays: Required<SimingActionDelays>): SimingActionConfig {
   return {
-    attack_delay: normalize(delays.attack, DEFAULT_SIMING_ATTACK_DELAY),
-    ult_delay: normalize(delays.ultimate, DEFAULT_SIMING_ULTIMATE_DELAY),
-    defense_delay: normalize(delays.defense, DEFAULT_SIMING_DEFENSE_DELAY),
+    attack_delay: String(delays.attack),
+    ult_delay: String(delays.ultimate),
+    defense_delay: String(delays.defense),
+    round_start_delay: String(delays.roundStart),
   };
 }
 
@@ -384,7 +379,7 @@ function parseRestartDetectionToken(token: string): {
 
 function buildRoundNodes(
   roundActions: RoundActionsInput,
-  delays: SimingActionDelays,
+  delays: Required<SimingActionDelays>,
 ): SimingActionMap {
   const entries = Object.entries(roundActions)
     .filter(([round]) => !Number.isNaN(Number(round)))
@@ -485,7 +480,7 @@ function buildRoundNodes(
       next: [],
       on_error: [RESTART_NODE_KEY],
       timeout: 3000,
-      post_delay: 2000,
+      post_delay: delays.roundStart,
     });
 
     const nextRoundDetection =
@@ -884,7 +879,9 @@ function inferSimingToken(action: CopilotDocV1.SimingAction): string | undefined
   return undefined;
 }
 
-function sanitizeSimingActionDelays(delays: SimingActionDelays | undefined): SimingActionDelays {
+function sanitizeSimingActionDelays(
+  delays: SimingActionDelays | undefined,
+): Required<SimingActionDelays> {
   const normalize = (value: number | undefined, fallback: number) => {
     const numberLike = Number(value);
     if (!Number.isFinite(numberLike) || numberLike < 0) {
@@ -896,6 +893,7 @@ function sanitizeSimingActionDelays(delays: SimingActionDelays | undefined): Sim
     attack: normalize(delays?.attack, DEFAULT_SIMING_ATTACK_DELAY),
     ultimate: normalize(delays?.ultimate, DEFAULT_SIMING_ULTIMATE_DELAY),
     defense: normalize(delays?.defense, DEFAULT_SIMING_DEFENSE_DELAY),
+    roundStart: normalizeSimingRoundStartDelay(delays?.roundStart),
   };
 }
 
@@ -1188,6 +1186,17 @@ export async function toSimingOperationRemote(
   } catch (e) {
     throw new Error("解析Siming生成结果失败: " + (e as Error).message);
   }
+
+  for (const [key, config] of Object.entries(actions)) {
+    if (/^检测回合\d+$/.test(key)) {
+      config.post_delay = delays.roundStart;
+    }
+  }
+  const delayNode = "抄作业自定义延时";
+  actions[delayNode] = {
+    ...actions[delayNode],
+    round_start_delay: String(delays.roundStart),
+  };
 
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
   const rest = { ...cloned } as Record<string, unknown>;

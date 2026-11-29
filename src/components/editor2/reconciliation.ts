@@ -9,7 +9,11 @@ import { FavOperator, favOperatorAtom } from "../../store/useFavOperators";
 import { snakeCaseKeysUnicode } from "../../utils/object";
 import { roundActionsToEditorActions } from "./action/roundMapping";
 import { simingActionsToRoundActions } from "./siming-export";
-import { DEFAULT_SIMING_ACTION_DELAYS, SimingActionDelays } from "./siming/constants";
+import {
+  DEFAULT_SIMING_ACTION_DELAYS,
+  normalizeSimingRoundStartDelay,
+  SimingActionDelays,
+} from "./siming/constants";
 import {
   EditorAction,
   EditorOperation,
@@ -173,7 +177,18 @@ export function toEditorOperation(source: CopilotOperationLoose): EditorOperatio
 export function toMaaOperation(operation: EditorOperation): CopilotOperationLoose {
   operation = JSON.parse(JSON.stringify(operation));
   const dehydrated = dehydrateOperation(operation);
-  const { simingActionDelays: _simingActionDelays, ...restDehydrated } = dehydrated;
+  const { simingActionDelays, ...restDehydrated } = dehydrated;
+  const delayNode = restDehydrated.simingActions?.["抄作业自定义延时"];
+  const roundStart = normalizeSimingRoundStartDelay(simingActionDelays?.roundStart);
+  if (delayNode || roundStart !== DEFAULT_SIMING_ACTION_DELAYS.roundStart) {
+    restDehydrated.simingActions = {
+      ...restDehydrated.simingActions,
+      "抄作业自定义延时": {
+        ...delayNode,
+        roundStartDelay: String(roundStart),
+      },
+    };
+  }
   const converted = {
     ...restDehydrated,
     actions: dehydrated.actions.map((action, index, actions) => {
@@ -263,5 +278,6 @@ function extractSimingActionDelays(
     attack: read(["attack_delay", "attackDelay"], defaults.attack),
     ultimate: read(["ult_delay", "ultimate_delay", "ultDelay"], defaults.ultimate),
     defense: read(["defense_delay", "defence_delay", "defenseDelay"], defaults.defense),
+    roundStart: normalizeSimingRoundStartDelay(record.round_start_delay ?? record.roundStartDelay),
   };
 }

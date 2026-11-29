@@ -24,7 +24,10 @@ import { NumericInput2 } from "../editor/NumericInput2";
 import { LevelSelect } from "./LevelSelect";
 import { editorAtoms, useEdit } from "./editor-state";
 import { OperatorSidebarInInfo } from "./operator/OperatorSidebarInInfo";
-import { DEFAULT_SIMING_ACTION_DELAYS } from "./siming/constants";
+import {
+  DEFAULT_SIMING_ACTION_DELAYS,
+  MAX_SIMING_ROUND_START_DELAY,
+} from "./siming/constants";
 import { EditorSourceType } from "./types";
 import { CopilotOperation, getLabeledPath } from "./validation/schema";
 
@@ -51,7 +54,7 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
     }
   }, [info.difficulty, setInfo]);
 
-  const simingDelays = info.simingActionDelays ?? DEFAULT_SIMING_ACTION_DELAYS;
+  const simingDelays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...info.simingActionDelays };
 
   // 司命延迟快捷预设
   const presetFast = { attack: 2000, ultimate: 4000, defense: 2000 } as const;
@@ -73,7 +76,7 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
   ) => {
     edit(() => {
       setInfo((prev) => {
-        prev.simingActionDelays = { ...values };
+        prev.simingActionDelays = { ...prev.simingActionDelays, ...values };
       });
       return {
         action: "set-siming-preset",
@@ -748,6 +751,25 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
               aria-label={t.components.editor2.InfoEditor.siming_delay_defense}
               containerClassName="editor-loop-range-input w-28"
               onValueChange={(value) => updateSimingDelay("defense", value)}
+            />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-slate-500 w-full sm:w-auto">
+            <span className="text-sm font-semibold tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
+              {t.components.editor2.InfoEditor.siming_delay_round_start}
+            </span>
+            <NumericInput2
+              min={0}
+              max={MAX_SIMING_ROUND_START_DELAY}
+              intOnly
+              minorStepSize={100}
+              majorStepSize={1000}
+              wheelStepSize={100}
+              value={simingDelays.roundStart}
+              aria-label={t.components.editor2.InfoEditor.siming_delay_round_start}
+              containerClassName="editor-loop-range-input w-28"
+              onValueChange={(value) =>
+                updateSimingDelay("roundStart", Math.min(value, MAX_SIMING_ROUND_START_DELAY))
+              }
             />
           </div>
         </div>
