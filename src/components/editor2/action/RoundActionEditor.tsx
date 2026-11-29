@@ -409,6 +409,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     return initial;
   });
   const [viewMode, setViewMode] = useState<ActionViewMode>("round");
+  const [restartExpanded, setRestartExpanded] = useState(false);
 
   const sensors = useSensors(
     useSensor(MouseSensor, {
@@ -729,10 +730,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   );
 
   const handleAddRestartAction = useCallback(
-    (roundKey: string) => {
+    (roundKey: string, restartType?: RoundFormState["restartType"]) => {
       const form = roundForms[roundKey] ?? defaultFormState();
+      const slot = form.restartSlot || "1";
       let token: string;
-      switch (form.restartType) {
+      switch (restartType ?? form.restartType) {
         case "manual":
           token = "重开:左上角";
           break;
@@ -745,26 +747,18 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         case "blue":
           token = "重开:无蓝星";
           break;
-        case "down": {
-          const slot = form.restartSlot || "1";
+        case "down":
           token = "重开:检测" + slot + "号位阵亡";
           break;
-        }
-        case "retreat": {
-          const slot = form.restartSlot || "1";
+        case "retreat":
           token = "重开:检测" + slot + "号位退场";
           break;
-        }
-        case "dragon": {
-          const slot = form.restartSlot || "1";
+        case "dragon":
           token = "重开:检测" + slot + "号位龙气";
           break;
-        }
-        case "bird": {
-          const slot = form.restartSlot || "1";
+        case "bird":
           token = "重开:检测" + slot + "号位鹦鹉";
           break;
-        }
         default:
           token = "重开:全灭";
           break;
@@ -1019,6 +1013,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     [applyRoundActions, roundActions, roundKeys, setRoundForms],
   );
 
+  const renderRestartSlot = (roundKey: string, slot: string) => (
+    <HTMLSelect
+      aria-label="重开检测号位"
+      value={slot}
+      onChange={(e) => updateForm(roundKey, { restartSlot: e.currentTarget.value })}
+    >
+      {SLOT_OPTIONS.map((value) => (
+        <option key={value} value={value}>
+          {value} 号位
+        </option>
+      ))}
+    </HTMLSelect>
+  );
+
   const renderActionControls = (roundKey: string, form: RoundFormState) => (
     <div className="flex flex-wrap items-stretch gap-4">
       <div className="flex max-w-full min-w-0 items-stretch gap-6 overflow-x-auto sm:gap-5">
@@ -1124,47 +1132,84 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="text-sm font-medium">重开设置</div>
-        <div className="flex grow flex-wrap content-center items-center gap-2">
-          <HTMLSelect
-            value={form.restartType}
-            onChange={(e) =>
-              updateForm(roundKey, {
-                restartType: e.currentTarget.value as RoundFormState["restartType"],
-              })
-            }
-          >
-            {RESTART_TYPES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </HTMLSelect>
-          {SLOT_RESTART_TYPES.has(form.restartType) && (
-            <HTMLSelect
-              value={form.restartSlot}
-              onChange={(e) =>
-                updateForm(roundKey, {
-                  restartSlot: e.currentTarget.value,
-                })
-              }
-            >
-              {SLOT_OPTIONS.map((value) => (
-                <option key={value} value={value}>
-                  {value} 号位
-                </option>
-              ))}
-            </HTMLSelect>
-          )}
-          <Button
+      <div className={clsx("flex min-w-0 flex-col gap-2", restartExpanded && "basis-full")}>
+        <div className="flex items-center gap-2">
+          <div className="text-sm font-medium">重开设置</div>
+          <button
             type="button"
-            small
-            className="whitespace-nowrap !min-h-8 !px-3"
-            onClick={() => handleAddRestartAction(roundKey)}
+            className="inline-flex items-center gap-1 text-xs text-slate-600 hover:underline dark:text-slate-300"
+            aria-expanded={restartExpanded}
+            aria-controls={`restart-controls-${roundKey}`}
+            onClick={() => setRestartExpanded((expanded) => !expanded)}
           >
-            ＋重开
-          </Button>
+            <Icon icon={restartExpanded ? "chevron-up" : "chevron-down"} size={12} />
+            {restartExpanded ? "收起" : "展开"}
+          </button>
+        </div>
+        <div
+          id={`restart-controls-${roundKey}`}
+          className={clsx(
+            "flex grow gap-2",
+            restartExpanded ? "flex-col" : "flex-wrap content-center items-center",
+          )}
+        >
+          {restartExpanded ? (
+            [
+              { label: "无需指定号位", requiresSlot: false },
+              { label: "按号位检测", requiresSlot: true },
+            ].map(({ label, requiresSlot }) => (
+              <div
+                key={label}
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label={label}
+              >
+                {requiresSlot && renderRestartSlot(roundKey, form.restartSlot)}
+                {RESTART_TYPES.filter(
+                  ({ value }) => SLOT_RESTART_TYPES.has(value) === requiresSlot,
+                ).map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    small
+                    outlined
+                    className="!font-normal"
+                    onClick={() => handleAddRestartAction(roundKey, value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ))
+          ) : (
+            <>
+              <HTMLSelect
+                aria-label="重开类型"
+                value={form.restartType}
+                onChange={(e) =>
+                  updateForm(roundKey, {
+                    restartType: e.currentTarget.value as RoundFormState["restartType"],
+                  })
+                }
+              >
+                {RESTART_TYPES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </HTMLSelect>
+              {SLOT_RESTART_TYPES.has(form.restartType) &&
+                renderRestartSlot(roundKey, form.restartSlot)}
+              <Button
+                type="button"
+                small
+                className="whitespace-nowrap !min-h-8 !px-3"
+                onClick={() => handleAddRestartAction(roundKey)}
+              >
+                ＋重开
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>
