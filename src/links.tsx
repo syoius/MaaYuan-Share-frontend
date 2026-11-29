@@ -36,7 +36,7 @@ export const SOCIAL_CONFIG = [
   },
   {
     icon: <BlueprintIcon icon="edit" className="mr-2" size={12} />,
-    href: "https://td3nqr3477.feishu.cn/share/base/form/shrcnwfJlxSiQbwuR3qfiPwzfed",
+    href: "https://my.feishu.cn/share/base/form/shrcn0WVk6snsY0GJ5CbOxKE0oe",
     labelKey: i18nDefer.links.feedback,
   },
   {
