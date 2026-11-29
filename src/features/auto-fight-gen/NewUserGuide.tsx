@@ -17,6 +17,11 @@ export interface NewUserGuideProps {
   onClose: () => void
 }
 
+const exampleRows = [
+  ['1A', '2↑', '3A', '4↓', '5A'],
+  ['4↑10↓', '1圈7↑', '3A8↓', '2↑6A', '5↑9↑'],
+]
+
 export const NewUserGuide: FC<NewUserGuideProps> = ({
   isOpen,
   onAcknowledge,
@@ -43,6 +48,39 @@ export const NewUserGuide: FC<NewUserGuideProps> = ({
       style={{ maxHeight: '90vh' }}
     >
       <DialogBody className="max-h-[70vh] overflow-y-auto text-slate-700 dark:text-slate-100">
+        <section>
+          <H4 className="mb-2" id="auto-fight-gen-format-example">
+            {guide.format_example.title}
+          </H4>
+          <p className="mb-2 text-sm">{guide.format_example.description}</p>
+          <div className="overflow-x-auto rounded-md border border-slate-300 dark:border-slate-600">
+            <table
+              aria-labelledby="auto-fight-gen-format-example"
+              className="w-full table-fixed border-collapse text-center text-sm"
+            >
+              <tbody>
+                {exampleRows.map((row) => (
+                  <tr
+                    key={row[0]}
+                    className="border-b border-slate-300 last:border-b-0 dark:border-slate-600"
+                  >
+                    {row.map((action) => (
+                      <td
+                        key={action}
+                        className="whitespace-nowrap border-r border-slate-300 px-1 py-2 last:border-r-0 dark:border-slate-600"
+                      >
+                        {action}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <Divider className="my-4" />
+
         <section>
           <H4 className="mb-2">{guide.symbol_table.title}</H4>
           <div className="overflow-hidden rounded-md border border-slate-300 dark:border-slate-600">
