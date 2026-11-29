@@ -1083,6 +1083,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               onChange={(e) => updateForm(roundKey, { waitMs: e.currentTarget.value })}
               type="number"
               min={0}
+              step={1000}
               placeholder="毫秒"
               style={{ width: 120 }}
             />
