@@ -229,6 +229,30 @@ it("edits a wait in place from either view and accepts zero or a custom duration
     const form = document.querySelector<HTMLFormElement>('form[aria-label="编辑等待时间"]')!;
     const input = form.querySelector("input")!;
     expect(input.value).toBe(previous);
+    if (previous === "1000") {
+      await act(async () => {
+        input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 10 }));
+        document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 30, clientY: 10 }));
+      });
+      const dragging = host.querySelector('[class*="before:border-dashed"]') !== null;
+      await act(async () => document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })));
+      expect(dragging).toBe(false);
+
+      await act(async () => {
+        input.dispatchEvent(new TouchEvent("touchstart", {
+          bubbles: true,
+          touches: [{ clientX: 10, clientY: 10 } as Touch],
+        }));
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        document.dispatchEvent(new TouchEvent("touchmove", {
+          bubbles: true,
+          touches: [{ clientX: 30, clientY: 10 } as Touch],
+        }));
+      });
+      const touchDragging = host.querySelector('[class*="before:border-dashed"]') !== null;
+      await act(async () => document.dispatchEvent(new TouchEvent("touchend", { bubbles: true })));
+      expect(touchDragging).toBe(false);
+    }
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, duration);
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -249,6 +273,23 @@ it("edits a wait in place from either view and accepts zero or a custom duration
     )!;
     await act(async () => tableView.click());
     expect(await editWait("2500", "0")).toEqual(["1普", "额外:等待:0", "2大"]);
+
+    const chainView = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "动作链视图",
+    )!;
+    await act(async () => chainView.click());
+    const chip = host.querySelector<HTMLButtonElement>('button[aria-label^="编辑等待："]')!;
+    await act(async () => {
+      chip.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 10 }));
+      document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 30, clientY: 10 }));
+    });
+    const draggedChip = host.querySelector('[class*="before:border-dashed"]');
+    await act(async () => {
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      // dnd-kit briefly suppresses click events after an activated drag.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    expect(draggedChip).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

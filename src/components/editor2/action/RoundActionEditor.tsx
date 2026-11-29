@@ -15,7 +15,7 @@ import { SortableContext, arrayMove } from "@dnd-kit/sortable";
 import clsx from "clsx";
 import { useAtomValue } from "jotai";
 import isEqual from "lodash-es/isEqual";
-import { FC, useCallback, useEffect, useMemo, useState } from "react";
+import { FC, type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppToaster } from "../../Toaster";
 import { Droppable, Sortable } from "../../dnd";
@@ -273,6 +273,13 @@ interface RoundChipProps {
   isDraggable?: boolean;
 }
 
+function stopDragFromPopover(event: SyntheticEvent<HTMLSpanElement>) {
+  // Portaled content still bubbles through this chip in React.
+  if (event.target instanceof Node && !event.currentTarget.contains(event.target)) {
+    event.stopPropagation();
+  }
+}
+
 const RoundChip: FC<RoundChipProps> = ({
   label,
   token,
@@ -323,6 +330,8 @@ const RoundChip: FC<RoundChipProps> = ({
         <span
           className={isTargetSwitch ? "inline-flex md:hidden" : "inline-flex"}
           onClick={(event) => event.stopPropagation()}
+          onMouseDown={stopDragFromPopover}
+          onTouchStart={stopDragFromPopover}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.stopPropagation();
