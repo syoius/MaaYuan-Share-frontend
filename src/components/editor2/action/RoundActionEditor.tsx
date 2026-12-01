@@ -154,9 +154,11 @@ interface ActionEditorHeaderProps {
   minRound: number;
   maxRound: number;
   hasRounds: boolean;
+  hasFullRestartActions: boolean;
   onLoopRangeChange: (field: "start" | "end", value: number) => void;
   onAddRound: () => void;
   onAddFullRestartToAllRounds: () => void;
+  onRemoveFullRestartFromAllRounds: () => void;
   onGenerateLoop: () => void;
 }
 
@@ -168,9 +170,11 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
   minRound,
   maxRound,
   hasRounds,
+  hasFullRestartActions,
   onLoopRangeChange,
   onAddRound,
   onAddFullRestartToAllRounds,
+  onRemoveFullRestartFromAllRounds,
   onGenerateLoop,
 }) => {
   const viewMeta = VIEW_MODE_META[viewMode];
@@ -224,7 +228,14 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                     <MenuItem
                       text="全局全灭重开"
                       disabled={!hasRounds}
+                      aria-disabled={!hasRounds}
                       onClick={onAddFullRestartToAllRounds}
+                    />
+                    <MenuItem
+                      text="取消全局全灭重开"
+                      disabled={!hasFullRestartActions}
+                      aria-disabled={!hasFullRestartActions}
+                      onClick={onRemoveFullRestartFromAllRounds}
                     />
                   </Menu>
                 }
@@ -914,6 +925,27 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     });
   }, [applyRoundActions, roundActions]);
 
+  const handleRemoveFullRestartFromAllRounds = useCallback(() => {
+    const affectedRounds = Object.values(roundActions).filter(hasFullRestart).length;
+    if (affectedRounds === 0) {
+      return;
+    }
+
+    setInsertionPoint(null);
+    applyRoundActions((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([round, entries]) => [
+          round,
+          entries.filter(([token]) => token !== FULL_RESTART_TOKEN),
+        ]),
+      ),
+    );
+    AppToaster.show({
+      message: `已移除 ${affectedRounds} 个回合的全灭重开`,
+      intent: "success",
+    });
+  }, [applyRoundActions, roundActions]);
+
   const handleRemoveRound = useCallback(
     (roundKey: string) => {
       setInsertionPoint(null);
@@ -1554,9 +1586,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         minRound={minRound}
         maxRound={maxRound}
         hasRounds={hasRounds}
+        hasFullRestartActions={Object.values(roundActions).some(hasFullRestart)}
         onLoopRangeChange={handleLoopRangeChange}
         onAddRound={handleAddRound}
         onAddFullRestartToAllRounds={handleAddFullRestartToAllRounds}
+        onRemoveFullRestartFromAllRounds={handleRemoveFullRestartFromAllRounds}
         onGenerateLoop={handleGenerateLoop}
       />
 
