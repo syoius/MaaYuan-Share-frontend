@@ -18,6 +18,59 @@ function createOperation() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("regenerates legacy recognition while retaining round waits and slot rules", async () => {
+  const graph = {
+    检测回合1: {
+      recognition: "Custom",
+      custom_recognition: "PureNum",
+      post_delay: 2000,
+      next: ["回合1行动1"],
+    },
+    检测回合2: { post_delay: 0, next: ["回合2行动1"] },
+    回合1行动1: { text_doc: "1普", post_delay: 1730 },
+    回合2行动1: { text_doc: "2大", post_delay: 6500 },
+    抄作业自定义延时: {
+      attack_delay: "3000",
+      ult_delay: "5000",
+      defense_delay: "3000",
+      slot_extra_delays: { "2": { ultimate: 1500, rounds: "2" } },
+    },
+  };
+  const base = parseOperationLoose({ stage_name: "主线测试", actions: graph });
+  const operation = toEditorOperation(base);
+  const fetch = vi.fn(async () => Response.json({ content: JSON.stringify({
+    检测回合1: {
+      recognition: { type: "Custom", param: { custom_recognition: "ColorOCR" } },
+      post_delay: 4000,
+      next: ["回合1行动1"],
+    },
+    检测回合2: { post_delay: 4000 },
+    回合1行动1: { text_doc: "1普", post_delay: 3000 },
+    回合2行动1: { text_doc: "2大", post_delay: 5000 },
+  }) }));
+  vi.stubGlobal("fetch", fetch);
+  const exported = await toSimingOperationRemote(base, operation);
+  expect(exported.actions["检测回合1"]).toMatchObject({
+    recognition: { type: "Custom", param: { custom_recognition: "ColorOCR" } },
+    post_delay: 2000,
+  });
+  expect(exported.actions["检测回合1"]).not.toHaveProperty("custom_recognition");
+  expect(exported.actions["检测回合2"].post_delay).toBe(0);
+  expect(exported.actions["回合2行动1"].post_delay).toBe(6500);
+  const reopened = toEditorOperation(parseOperationLoose(exported));
+  expect(reopened.simingActionDelays).toEqual(operation.simingActionDelays);
+  expect(reopened.simingRoundStartOverrides).toEqual({ "2": 0 });
+  expect(reopened.simingSlotExtraDelays).toEqual({ "2": { ultimate: 1500, rounds: "2" } });
+  expect((await toSimingOperationRemote(base, reopened)).actions).toEqual(exported.actions);
+
+  reopened.simingSlotExtraDelays = { "2": { ultimate: 2500, rounds: "2" } };
+  const edited = await toSimingOperationRemote(base, reopened);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(edited.actions["检测回合1"].post_delay).toBe(2000);
+  expect(edited.actions["检测回合2"].post_delay).toBe(0);
+  expect(edited.actions["回合2行动1"].post_delay).toBe(7500);
+});
+
 describe("Siming round-start delay", () => {
   it("applies zero to each round while preserving the attack delay", () => {
     const operation = createOperation();

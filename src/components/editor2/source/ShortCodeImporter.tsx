@@ -66,7 +66,7 @@ export const ShortCodeImporter: FC<{
       }
 
       const sanitizedContent = stripOperationExportFields(
-        operationContent as unknown as Record<string, unknown>,
+        JSON.parse(operationData.content) as Record<string, unknown>,
       );
       const prettifiedJson = JSON.stringify(sanitizedContent, null, 2);
 

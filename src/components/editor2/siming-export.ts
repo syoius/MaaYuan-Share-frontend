@@ -915,6 +915,10 @@ export function toSimingOperation(
   applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
   applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
 
+  return createSimingOperation(baseOperation, actions);
+}
+
+function createSimingOperation(baseOperation: CopilotOperationLoose, actions: SimingActionMap): SimingOperation {
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
 
   const rest = { ...cloned } as Record<string, unknown>;
@@ -1255,14 +1259,5 @@ export async function toSimingOperationRemote(
 
   applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
 
-  const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
-  const rest = { ...cloned } as Record<string, unknown>;
-  delete rest.actions;
-  delete rest.siming_actions;
-  delete rest.simingActions;
-
-  return {
-    ...(rest as Omit<CopilotOperationLoose, "actions">),
-    actions,
-  };
+  return createSimingOperation(baseOperation, actions);
 }

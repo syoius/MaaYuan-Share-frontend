@@ -207,7 +207,7 @@ export const EditorPage = withSuspensable(() => {
         }
 
         const sanitizedContent = stripOperationExportFields(
-          operationContent as unknown as Record<string, unknown>,
+          JSON.parse(operationData.content) as Record<string, unknown>,
         );
         const parsedOperation = parseOperationLoose(sanitizedContent);
         const importedOp = toEditorOperation(parsedOperation);

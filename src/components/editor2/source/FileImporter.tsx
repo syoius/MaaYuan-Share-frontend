@@ -5,7 +5,7 @@ import { ChangeEventHandler, FC, useRef } from "react";
 import { useTranslation } from "../../../i18n/i18n";
 import { AppToaster } from "../../Toaster";
 import { roundActionsToEditorActions } from "../action/roundMapping";
-import { toEditorOperation, toMaaOperation } from "../reconciliation";
+import { toMaaOperation } from "../reconciliation";
 import { normalizeRecTargetOffset } from "../siming/recTargetOffset";
 import { parseOperationLoose } from "../validation/schema";
 
@@ -57,22 +57,12 @@ const isSimingActionsRecord = (
   );
 };
 
-const ensureDocTitle = (options: {
-  titleFallback: string;
-  update: Parameters<typeof toMaaOperation>[0];
+const importViaSimingBackend = async (params: {
+  file: File;
+  baseUrl: string;
+  graph?: Record<string, Record<string, unknown>>;
 }) => {
-  const { titleFallback, update } = options;
-  if (!update.doc) {
-    update.doc = { title: titleFallback };
-    return;
-  }
-  if (!update.doc.title || !update.doc.title.trim()) {
-    update.doc.title = titleFallback;
-  }
-};
-
-const importViaSimingBackend = async (params: { file: File; baseUrl: string }) => {
-  const { file, baseUrl } = params;
+  const { file, baseUrl, graph } = params;
   const form = new FormData();
   form.append("file", file, file.name);
 
@@ -135,19 +125,21 @@ const importViaSimingBackend = async (params: { file: File; baseUrl: string }) =
   const maaOperation = toMaaOperation(
     editorOperation as unknown as Parameters<typeof toMaaOperation>[0],
   );
-  return JSON.stringify(maaOperation, null, 2);
+  // The reverse API returns action tokens and level information, but drops node timings and slot rules.
+  return JSON.stringify(
+    graph ? { ...maaOperation, siming_actions: graph } : maaOperation,
+    null,
+    2,
+  );
 };
 
 const tryParseMaaOperation = (params: { raw: unknown; fileName: string }): string | undefined => {
   try {
     const operation = parseOperationLoose(params.raw);
-    const editorOperation = toEditorOperation(operation);
-    ensureDocTitle({
-      titleFallback: params.fileName,
-      update: editorOperation,
-    });
-    const maaOperation = toMaaOperation(editorOperation);
-    return JSON.stringify(maaOperation, null, 2);
+    if (!operation.doc.title?.trim()) {
+      operation.doc.title = params.fileName;
+    }
+    return JSON.stringify(operation, null, 2);
   } catch {
     return undefined;
   }
@@ -173,7 +165,8 @@ export const FileImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
         throw new Error(`JSON 解析失败: ${(error as Error).message || "Unknown error"}`);
       }
 
-      const isSimingSource = isRoundActionsRecord(parsed) || isSimingActionsRecord(parsed);
+      const graph = isSimingActionsRecord(parsed) ? parsed : undefined;
+      const isSimingSource = isRoundActionsRecord(parsed) || Boolean(graph);
       let simingImportError: unknown;
       if (isSimingSource) {
         const baseUrl =
@@ -181,7 +174,7 @@ export const FileImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
           (typeof process !== "undefined" && (process as any).env?.VITE_SIMING_BASE_URL) ||
           "http://127.0.0.1:49481";
         try {
-          const content = await importViaSimingBackend({ file, baseUrl });
+          const content = await importViaSimingBackend({ file, baseUrl, graph });
           onImport(content);
           return;
         } catch (error) {
