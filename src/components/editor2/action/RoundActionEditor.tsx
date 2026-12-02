@@ -214,7 +214,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 );
               })}
             </div>
-            <div className="flex flex-none items-center gap-0.5">
+            <div className="flex flex-none items-center gap-1.5 md:gap-2">
               <button
                 type="button"
                 className="editor-round-pill text-sm flex-shrink-0"
@@ -251,7 +251,14 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                   </Menu>
                 }
               >
-                <Button type="button" small minimal icon="more" aria-label="批量操作" title="批量操作" />
+                <button
+                  type="button"
+                  className="editor-round-pill text-sm flex-shrink-0"
+                  data-variant="violet"
+                >
+                  <Icon icon="chevron-down" aria-hidden />
+                  <span>全局操作</span>
+                </button>
               </Popover2>
             </div>
           </div>

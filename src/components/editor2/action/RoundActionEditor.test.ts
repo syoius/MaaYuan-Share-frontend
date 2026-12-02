@@ -29,7 +29,9 @@ it("adds and removes full restarts across rounds with one undo step per batch", 
     ),
   );
   const openBatchAction = async (label: string) => {
-    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="批量操作"]')!;
+    const trigger = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "全局操作",
+    )!;
     await act(async () => trigger.click());
     return Array.from(document.querySelectorAll<HTMLElement>(".bp4-menu-item")).find(
       (item) => item.textContent === label,
@@ -110,7 +112,9 @@ it("shares the wait input across rounds without changing existing wait actions",
     });
   };
   const toggleGlobalWait = async (enabled: boolean) => {
-    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="批量操作"]')!;
+    const trigger = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "全局操作",
+    )!;
     await act(async () => trigger.click());
     const item = document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!;
     expect(item.textContent).toBe("全局等待");

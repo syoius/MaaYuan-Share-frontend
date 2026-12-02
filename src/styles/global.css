@@ -273,6 +273,12 @@ body,
   --editor-pill-color: #475569;
 }
 
+.editor-round-pill[data-variant='violet'] {
+  --editor-pill-bg: #f5f0ff;
+  --editor-pill-border: #b794ed;
+  --editor-pill-color: #6b359c;
+}
+
 .editor-round-pill[data-variant='teal'] {
   --editor-pill-bg: #ecfeff;
   --editor-pill-border: #0ea5e9;
@@ -410,6 +416,12 @@ body,
   --editor-pill-bg: rgba(100, 116, 139, 0.18);
   --editor-pill-border: rgba(148, 163, 184, 0.4);
   --editor-pill-color: #e2e8f0;
+}
+
+.dark .editor-round-pill[data-variant='violet'] {
+  --editor-pill-bg: rgba(167, 112, 235, 0.18);
+  --editor-pill-border: #a77aeb;
+  --editor-pill-color: #e9d5ff;
 }
 
 .dark .editor-round-pill[data-variant='teal'] {
