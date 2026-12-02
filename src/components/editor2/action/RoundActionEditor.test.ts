@@ -91,6 +91,70 @@ it("adds and removes full restarts across rounds with one undo step per batch", 
   }
 });
 
+it("shares the wait input across rounds without changing existing wait actions", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  const initialRounds = { "1": [["额外:等待:1500"]], "2": [["2普"]] };
+  store.set(editorAtoms.actions, roundActionsToEditorActions(initialRounds));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const controls = (round: number) => host.querySelector(`#round-action-controls-${round}`)!;
+  const waitInput = (round: number) => controls(round).querySelector<HTMLInputElement>('input[placeholder="毫秒"]')!;
+  const changeWait = async (round: number, duration: string) => {
+    const input = waitInput(round);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, duration);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const toggleGlobalWait = async (enabled: boolean) => {
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="批量操作"]')!;
+    await act(async () => trigger.click());
+    const item = document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!;
+    expect(item.textContent).toBe("全局等待");
+    expect(item.getAttribute("aria-checked")).toBe(String(enabled));
+    await act(async () => item.click());
+  };
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    await changeWait(1, "1800");
+    expect(waitInput(2).value).toBe("1000");
+
+    await toggleGlobalWait(false);
+    expect(waitInput(2).value).toBe("1800");
+    await changeWait(1, "2000");
+    expect(waitInput(2).value).toBe("2000");
+    expect(editorActionsToRoundActions(store.get(editorAtoms.actions))).toEqual(initialRounds);
+
+    const addRound = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "新增回合",
+    )!;
+    await act(async () => addRound.click());
+    expect(waitInput(3).value).toBe("2000");
+    const addWait = Array.from(controls(2).querySelectorAll("button")).find(
+      (button) => button.textContent === "＋额外",
+    )!;
+    await act(async () => addWait.click());
+    const rounds = editorActionsToRoundActions(store.get(editorAtoms.actions));
+    expect(rounds["1"]).toEqual(initialRounds["1"]);
+    expect(rounds["2"].map(([token]) => token)).toEqual(["2普", "额外:等待:2000"]);
+
+    await toggleGlobalWait(true);
+    await changeWait(1, "3000");
+    expect(waitInput(2).value).toBe("2000");
+    expect(waitInput(3).value).toBe("2000");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("opens restart shortcuts across rounds and adds the selected restart to the clicked round", async () => {
   const host = document.createElement("div");
   document.body.append(host);

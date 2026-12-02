@@ -155,8 +155,10 @@ interface ActionEditorHeaderProps {
   maxRound: number;
   hasRounds: boolean;
   hasFullRestartActions: boolean;
+  globalWaitEnabled: boolean;
   onLoopRangeChange: (field: "start" | "end", value: number) => void;
   onAddRound: () => void;
+  onToggleGlobalWait: () => void;
   onAddFullRestartToAllRounds: () => void;
   onRemoveFullRestartFromAllRounds: () => void;
   onGenerateLoop: () => void;
@@ -171,8 +173,10 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
   maxRound,
   hasRounds,
   hasFullRestartActions,
+  globalWaitEnabled,
   onLoopRangeChange,
   onAddRound,
+  onToggleGlobalWait,
   onAddFullRestartToAllRounds,
   onRemoveFullRestartFromAllRounds,
   onGenerateLoop,
@@ -225,6 +229,13 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 placement="bottom-end"
                 content={
                   <Menu>
+                    <MenuItem
+                      text="全局等待"
+                      role="menuitemcheckbox"
+                      aria-checked={globalWaitEnabled}
+                      labelElement={globalWaitEnabled ? <Icon icon="tick" aria-hidden /> : undefined}
+                      onClick={onToggleGlobalWait}
+                    />
                     <MenuItem
                       text="全局全灭重开"
                       disabled={!hasRounds}
@@ -654,6 +665,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   });
   const [viewMode, setViewMode] = useState<ActionViewMode>("round");
   const [restartExpanded, setRestartExpanded] = useState(false);
+  const [globalWaitMs, setGlobalWaitMs] = useState<string | null>(null);
   const [insertionPoint, setInsertionPoint] = useState<InsertionPoint | null>(null);
   const activeInsertion =
     insertionPoint &&
@@ -808,6 +820,24 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
       },
     }));
   }, []);
+
+  const handleToggleGlobalWait = () => {
+    if (globalWaitMs === null) {
+      const firstRoundForm = roundForms[roundKeys[0]];
+      setGlobalWaitMs(firstRoundForm?.waitMs ?? String(DEFAULT_WAIT_MS));
+      return;
+    }
+
+    setRoundForms((prev) =>
+      Object.fromEntries(
+        roundKeys.map((key) => [
+          key,
+          { ...(prev[key] ?? defaultFormState()), waitMs: globalWaitMs },
+        ]),
+      ),
+    );
+    setGlobalWaitMs(null);
+  };
 
   const handleLoopRangeChange = useCallback(
     (field: "start" | "end", nextValue: number) => {
@@ -1054,7 +1084,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
       const form = roundForms[roundKey] ?? defaultFormState();
       switch (form.extraType) {
         case "wait": {
-          const waitMs = Math.max(0, Number.parseInt(form.waitMs, 10) || DEFAULT_WAIT_MS);
+          const duration = Number.parseInt(globalWaitMs ?? form.waitMs, 10);
+          const waitMs = Number.isFinite(duration) ? Math.max(0, duration) : DEFAULT_WAIT_MS;
           handleAddToken(roundKey, "额外:等待:" + waitMs);
           break;
         }
@@ -1074,7 +1105,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           break;
       }
     },
-    [handleAddToken, roundForms],
+    [globalWaitMs, handleAddToken, roundForms],
   );
 
   const handleAddRestartAction = useCallback(
@@ -1474,8 +1505,15 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           {form.extraType === "wait" && (
             <InputGroup
               className="w-20 flex-none max-sm:[&_.bp4-input]:!px-2 sm:w-[120px]"
-              value={form.waitMs}
-              onChange={(e) => updateForm(roundKey, { waitMs: e.currentTarget.value })}
+              value={globalWaitMs ?? form.waitMs}
+              onChange={(e) => {
+                const waitMs = e.currentTarget.value;
+                if (globalWaitMs === null) {
+                  updateForm(roundKey, { waitMs });
+                } else {
+                  setGlobalWaitMs(waitMs);
+                }
+              }}
               type="number"
               min={0}
               step={1000}
@@ -1587,8 +1625,10 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         maxRound={maxRound}
         hasRounds={hasRounds}
         hasFullRestartActions={Object.values(roundActions).some(hasFullRestart)}
+        globalWaitEnabled={globalWaitMs !== null}
         onLoopRangeChange={handleLoopRangeChange}
         onAddRound={handleAddRound}
+        onToggleGlobalWait={handleToggleGlobalWait}
         onAddFullRestartToAllRounds={handleAddFullRestartToAllRounds}
         onRemoveFullRestartFromAllRounds={handleRemoveFullRestartFromAllRounds}
         onGenerateLoop={handleGenerateLoop}
