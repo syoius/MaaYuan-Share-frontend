@@ -2,7 +2,7 @@ import { SetRequired, Simplify } from "type-fest";
 
 import { CopilotDocV1 } from "../../models/copilot.schema";
 import { PartialDeep } from "../../utils/partial-deep";
-import { SimingActionDelays } from "./siming/constants";
+import type { SimingActionDelays, SimingSlotExtraDelays } from "./siming/constants";
 
 export type WithId<T = {}> = T extends never ? never : T & { id: string };
 
@@ -25,6 +25,7 @@ export type EditorOperationBase = Simplify<
     minimumRequired: string;
     doc: PartialDeep<CopilotDocV1.Doc>;
     simingActionDelays?: SimingActionDelays;
+    simingSlotExtraDelays?: SimingSlotExtraDelays;
     /**
      * 活动关卡可指定的司命识别关键字（会在导出 Siming 配置时使用）
      */

@@ -13,6 +13,7 @@ import {
 
 import { CopilotDocV1 } from '../../models/copilot.schema'
 import type { Operation } from '../../models/operation'
+import cn from '../../i18n/generated/cn'
 import { ActionSequenceViewer } from './ActionSequenceViewer'
 
 vi.mock('../../i18n/i18n', async (importOriginal) => {
@@ -21,6 +22,7 @@ vi.mock('../../i18n/i18n', async (importOriginal) => {
     ...actual,
     useTranslation: () => ({
       components: {
+        editor2: cn.components.editor2,
         viewer: {
           OperationViewer: {
             action_table_no_actions: '无动作',
@@ -125,5 +127,45 @@ describe('action sequence viewer share image mode', () => {
         (button) => button.textContent === '分享图',
       ),
     ).toBe(false)
+    expect(container.textContent).not.toContain('司命设置')
+  })
+
+  it('shows saved SiMing delays after the action list in both views', async () => {
+    const operation = createOperation()
+    operation.parsedContent.actions = undefined
+    operation.parsedContent.simingActions = {
+      抄作业自定义延时: {
+        attackDelay: '2300',
+        ultDelay: '5000',
+        defenseDelay: '2000',
+        slotExtraDelays: {
+          '2': { attack: 3000, rounds: '2,4-6' },
+          '3': { ultimate: 1 },
+        },
+      },
+      检测回合1: { postDelay: 1500 },
+      回合1行动1: { textDoc: '2普', postDelay: 2300 },
+    }
+    await act(async () => root.render(createElement(ActionSequenceViewer, { operation })))
+
+    const viewButton = (label: string) => Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent === label)
+    await act(async () => viewButton('类表格视图')?.click())
+
+    const table = container.querySelector('table')!
+    const summary = container.querySelector('h4')!
+    expect(summary.textContent).toBe('司命设置')
+    expect(table.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const settings = summary.parentElement!.textContent
+    expect(settings).toContain('普攻2.3 s')
+    expect(settings).toContain('大招5 s')
+    expect(settings).toContain('下拉2 s')
+    expect(settings).toContain('回合前等待1.5 s')
+    expect(settings).toContain('2号位普攻 +3 s生效回合 2,4-6')
+    expect(settings).toContain('3号位大招 +0.001 s全部回合')
+
+    await act(async () => viewButton('动作链视图')?.click())
+    expect(container.querySelector('table')).toBeNull()
+    expect(container.querySelector('h4')?.textContent).toBe('司命设置')
   })
 })

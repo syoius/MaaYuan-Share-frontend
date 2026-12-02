@@ -11,6 +11,7 @@ import { FC, type ReactNode, useMemo, useState } from 'react'
 
 import { languageAtom, useTranslation } from '../../i18n/i18n'
 import type { Language } from '../../i18n/i18n'
+import type { CopilotDocV1 } from '../../models/copilot.schema'
 import { Operation } from '../../models/operation'
 import { getLocalizedOperatorName } from '../../models/operator'
 import { useCurrentSize } from '../../utils/useCurrenSize'
@@ -26,6 +27,12 @@ import {
   resolveChipVariant,
 } from '../editor2/action/tokenUtils'
 import { simingActionsToRoundActions } from '../editor2/siming-export'
+import {
+  SIMING_CUSTOM_DELAY_NODE,
+  SIMING_SLOT_DELAY_ACTIONS,
+  normalizeSimingSlotExtraDelays,
+  readSimingActionDelays,
+} from '../editor2/siming/constants'
 import {
   getRecorderAttackNumber,
   getRecorderMetaTargetIndex,
@@ -379,7 +386,73 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
         : viewMode === 'table'
           ? renderTableView()
           : rounds.map((round) => renderFlowRound(round))}
+      {viewMode !== 'share' && operation.parsedContent.simingActions && (
+        <SimingDelaySummary actions={operation.parsedContent.simingActions} />
+      )}
     </div>
+  )
+}
+
+function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap }) {
+  const t = useTranslation()
+  const delayNode = actions[SIMING_CUSTOM_DELAY_NODE]
+  if (!delayNode) {
+    return null
+  }
+
+  const labels = t.components.editor2.InfoEditor
+  const actionLabels = {
+    attack: labels.siming_delay_attack,
+    ultimate: labels.siming_delay_ultimate,
+    defense: labels.siming_delay_defense,
+    roundStart: labels.siming_delay_round_start,
+  }
+  const roundDetection = Object.entries(actions).find(([key]) => /^检测回合\d+$/.test(key))?.[1]
+  const roundDelay = roundDetection?.postDelay ?? roundDetection?.post_delay
+  const delays = readSimingActionDelays(delayNode, typeof roundDelay === 'number' ? roundDelay : undefined)
+  const slotDelays = normalizeSimingSlotExtraDelays(delayNode.slotExtraDelays ?? delayNode.slot_extra_delays)
+  const slotsWithDelays = SLOT_KEYS.filter((slot) =>
+    SIMING_SLOT_DELAY_ACTIONS.some((action) => slotDelays[slot]?.[action]),
+  )
+
+  return (
+    <section className="space-y-3">
+      <h4 className="text-sm font-semibold">{labels.siming_settings}</h4>
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {([...SIMING_SLOT_DELAY_ACTIONS, 'roundStart'] as const).map((action) => (
+          <div key={action} className="flex items-baseline gap-2 whitespace-nowrap">
+            <dt className="text-gray-600 dark:text-gray-300">{actionLabels[action]}</dt>
+            <dd>{delays[action] / 1000} s</dd>
+          </div>
+        ))}
+      </dl>
+      {slotsWithDelays.length > 0 && (
+        <div className="border-t border-gray-200 pt-3 text-sm dark:border-gray-600">
+          <h5 className="mb-2 text-sm font-medium">{labels.siming_slot_extra_delay}</h5>
+          <ul className="flex flex-wrap gap-2">
+            {slotsWithDelays.map((slot) => {
+              const rule = slotDelays[slot]
+              return (
+                <li key={slot} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md bg-slate-500/10 px-2 py-1">
+                  <span className="font-medium">{slot}{labels.siming_delay_slot}</span>
+                  {SIMING_SLOT_DELAY_ACTIONS.map((action) => {
+                    const delay = rule?.[action]
+                    return delay ? (
+                      <span key={action} className="whitespace-nowrap">
+                        {actionLabels[action]} +{delay / 1000} s
+                      </span>
+                    ) : null
+                  })}
+                  <span className="break-all text-xs text-gray-600 dark:text-gray-300">
+                    {rule?.rounds ? `${labels.siming_delay_rounds} ${rule.rounds}` : labels.siming_delay_all_rounds}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -560,6 +560,34 @@
           "cn": "回合前等待",
           "zh_tw": "回合前等待"
         },
+        "siming_delay_slot": {
+          "cn": "号位",
+          "zh_tw": "號位"
+        },
+        "siming_slot_extra_delay": {
+          "cn": "指定位置额外延时",
+          "zh_tw": "指定位置額外延時"
+        },
+        "siming_slot_extra_delay_hint": {
+          "cn": "指定号位的每次对应动作（含再动）结束后，在原有延时上额外增加设定的毫秒数。填 0 表示不增加。",
+          "zh_tw": "指定號位的每次對應動作（含再動）結束後，在原有延時上額外增加設定的毫秒數。填 0 表示不增加。"
+        },
+        "siming_delay_rounds": {
+          "cn": "生效回合",
+          "zh_tw": "生效回合"
+        },
+        "siming_delay_rounds_placeholder": {
+          "cn": "如 2,4-6（留空为全部）",
+          "zh_tw": "如 2,4-6（留空為全部）"
+        },
+        "siming_delay_rounds_invalid": {
+          "cn": "请输入回合号或范围，例如 2,4-6。当前仍使用上次保存的范围。",
+          "zh_tw": "請輸入回合號或範圍，例如 2,4-6。目前仍使用上次儲存的範圍。"
+        },
+        "siming_delay_all_rounds": {
+          "cn": "全部回合",
+          "zh_tw": "全部回合"
+        },
         "stage": {
           "cn": "关卡",
           "zh_tw": "關卡"

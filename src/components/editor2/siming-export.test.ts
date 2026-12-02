@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { roundActionsToEditorActions } from "./action/roundMapping";
 import { toEditorOperation, toMaaOperation } from "./reconciliation";
 import { toSimingOperation, toSimingOperationRemote } from "./siming-export";
+import { SIMING_CUSTOM_DELAY_NODE, parseSimingDelayRounds } from "./siming/constants";
 import { parseOperationLoose } from "./validation/schema";
 
 const delays = { attack: 2300, ultimate: 5000, defense: 3000 };
@@ -75,4 +76,102 @@ describe("Siming round-start delay", () => {
     });
     expect(toEditorOperation(parseOperationLoose(exported)).simingActionDelays?.roundStart).toBe(0);
   });
+});
+
+it("adds delays only to matching slot actions and preserves rules when reimported", async () => {
+  const base = parseOperationLoose({ stage_name: "主线测试" });
+  const operation = toEditorOperation(base);
+  operation.actions = roundActionsToEditorActions({
+    "1": [["3普"], ["2普"], ["3大"], ["额外:等待:1000"]],
+    "2": [["额外:3普"], ["3sp"]],
+  });
+  operation.simingSlotExtraDelays = { "3": { attack: 3000, ultimate: 800 } };
+
+  const local = toSimingOperation(base, operation);
+  expect(local.actions["回合1行动1"].post_delay).toBe(6000);
+  expect(local.actions["回合1行动2"].post_delay).toBe(3000);
+  expect(local.actions["回合1行动3"].post_delay).toBe(5800);
+  expect(local.actions["回合1行动4"].post_delay).toBe(1000);
+  expect(local.actions["回合2行动1"].post_delay).toBe(6000);
+  expect(local.actions["回合2行动2"].post_delay).toBe(5000);
+
+  const remoteBase = toSimingOperation(base, { ...operation, simingSlotExtraDelays: undefined });
+  expect(remoteBase.actions[SIMING_CUSTOM_DELAY_NODE]).not.toHaveProperty("slot_extra_delays");
+  // The remote generator can use a different base delay for SP.
+  remoteBase.actions["回合2行动2"].post_delay = 3000;
+  const fetch = vi.fn(async () =>
+    Response.json({ content: JSON.stringify(remoteBase.actions) }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const remote = await toSimingOperationRemote(base, operation);
+    expect(remote.actions).toEqual({
+      ...local.actions,
+      回合2行动2: { ...local.actions["回合2行动2"], post_delay: 3000 },
+    });
+
+    const reopened = toEditorOperation(parseOperationLoose(remote));
+    expect(reopened.simingSlotExtraDelays).toEqual(operation.simingSlotExtraDelays);
+    expect((await toSimingOperationRemote(base, reopened)).actions).toEqual(remote.actions);
+
+    remote.actions[SIMING_CUSTOM_DELAY_NODE].slot_extra_delays = {
+      "3": { attack: 3000, ultimate: 800, sp: 800 },
+    };
+    const legacy = toEditorOperation(parseOperationLoose(remote));
+    expect(legacy.simingSlotExtraDelays).toEqual(operation.simingSlotExtraDelays);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("applies each slot rule only in its selected rounds and saves the range in source JSON", async () => {
+  const base = parseOperationLoose({ stage_name: "主线测试" });
+  const operation = toEditorOperation(base);
+  operation.actions = roundActionsToEditorActions(Object.fromEntries(
+    [1, 2, 3, 4, 5, 6, 7].map((round) => [String(round), [["3普"], ["2普"]]]),
+  ));
+  operation.simingSlotExtraDelays = {
+    "2": { attack: 900, rounds: "3" },
+    "3": { attack: 3000, rounds: "2，4–6" },
+  };
+  operation.simingActionDelays = { ...delays, roundStart: 1500 };
+  const saved = toEditorOperation(parseOperationLoose(toMaaOperation(operation)));
+  expect(saved.simingActionDelays).toEqual(operation.simingActionDelays);
+  expect(saved.simingSlotExtraDelays).toEqual({
+    "2": { attack: 900, rounds: "3" },
+    "3": { attack: 3000, rounds: "2,4-6" },
+  });
+
+  const remoteBase = toSimingOperation(base, {
+    ...operation,
+    simingActionDelays: { ...delays, roundStart: 4000 },
+    simingSlotExtraDelays: undefined,
+  });
+  vi.stubGlobal("fetch", vi.fn(async () =>
+    Response.json({ content: JSON.stringify(remoteBase.actions) }),
+  ));
+  try {
+    const exported = await toSimingOperationRemote(base, saved);
+    for (const [index, expected] of [2300, 5300, 2300, 5300, 5300, 5300, 2300].entries()) {
+      const round = index + 1;
+      expect(exported.actions[`检测回合${round}`].post_delay).toBe(1500);
+      expect(exported.actions[`回合${round}行动1`].post_delay).toBe(expected);
+      expect(exported.actions[`回合${round}行动2`].post_delay).toBe(round === 3 ? 3200 : 2300);
+    }
+    const reopened = toEditorOperation(parseOperationLoose(exported));
+    expect(reopened.simingActionDelays).toEqual(operation.simingActionDelays);
+    expect(reopened.simingSlotExtraDelays).toEqual(saved.simingSlotExtraDelays);
+    const cleared = toMaaOperation({ ...reopened, simingSlotExtraDelays: undefined });
+    expect(toEditorOperation(parseOperationLoose(cleared)).simingSlotExtraDelays).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rejects invalid round ranges instead of treating them as all rounds", () => {
+  expect(parseSimingDelayRounds("")).toEqual([]);
+  expect(parseSimingDelayRounds("2、4 - 6")).toEqual([[2, 2], [4, 6]]);
+  for (const value of ["0", "5-2", "2,", "2-"]) {
+    expect(parseSimingDelayRounds(value)).toBeUndefined();
+  }
 });

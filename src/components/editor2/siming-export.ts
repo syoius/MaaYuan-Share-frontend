@@ -2,13 +2,18 @@ import { CopilotDocV1 } from "../../models/copilot.schema";
 import type { Level } from "../../models/operation";
 import { OpDifficulty, OpDifficultyBitFlag } from "../../models/operation";
 import { RoundActionsInput, editorActionsToRoundActions } from "./action/roundMapping";
+import type { SlotKey } from "./action/tokenUtils";
 import {
   DEFAULT_SIMING_ACTION_DELAYS,
   DEFAULT_SIMING_ATTACK_DELAY,
   DEFAULT_SIMING_DEFENSE_DELAY,
   DEFAULT_SIMING_ULTIMATE_DELAY,
+  SIMING_CUSTOM_DELAY_NODE,
   normalizeSimingRoundStartDelay,
-  SimingActionDelays,
+  normalizeSimingSlotExtraDelays,
+  parseSimingDelayRounds,
+  type SimingActionDelays,
+  type SimingSlotDelayAction,
 } from "./siming/constants";
 import { normalizeRecTargetOffset } from "./siming/recTargetOffset";
 import { EditorOperation } from "./types";
@@ -386,7 +391,7 @@ function buildRoundNodes(
     .sort(([a], [b]) => Number(a) - Number(b));
 
   const result: SimingActionMap = {};
-  result["抄作业自定义延时"] = createCustomDelayNode(delays);
+  result[SIMING_CUSTOM_DELAY_NODE] = createCustomDelayNode(delays);
   if (entries.length === 0) {
     result[RESTART_NODE_KEY] = ensureNextArray(cloneConfig(RESTART_NODE) ?? { next: [] });
     return result;
@@ -906,6 +911,7 @@ export function toSimingOperation(
     editorOperation.simingActionDelays ?? DEFAULT_SIMING_ACTION_DELAYS,
   );
   const actions = buildRoundNodes(roundActions, delays);
+  applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
 
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
 
@@ -918,6 +924,46 @@ export function toSimingOperation(
     ...(rest as Omit<CopilotOperationLoose, "actions">),
     actions,
   };
+}
+
+const slotDelayActionByToken: Record<string, SimingSlotDelayAction> = {
+  普: "attack",
+  大: "ultimate",
+  下: "defense",
+};
+
+function applySlotExtraDelays(
+  actions: SimingActionMap,
+  slotExtraDelays: EditorOperation["simingSlotExtraDelays"],
+  defaultDelays: Required<SimingActionDelays>,
+) {
+  const delays = normalizeSimingSlotExtraDelays(slotExtraDelays);
+  if (Object.keys(delays).length === 0) {
+    return;
+  }
+
+  const delayNode = actions[SIMING_CUSTOM_DELAY_NODE] ?? createCustomDelayNode(defaultDelays);
+  actions[SIMING_CUSTOM_DELAY_NODE] = { ...delayNode, slot_extra_delays: delays };
+  const rangesBySlot = new Map(
+    Object.entries(delays).map(([slot, rule]) => [slot, parseSimingDelayRounds(rule.rounds ?? "")]),
+  );
+  for (const [key, config] of Object.entries(actions)) {
+    const round = Number(key.match(/^回合(\d+)行动\d+$/)?.[1]);
+    if (!round) {
+      continue;
+    }
+    const match = config.text_doc?.match(/^(?:再动)?([1-5])(普|大|下)$/);
+    if (!match) {
+      continue;
+    }
+    const action = slotDelayActionByToken[match[2]];
+    const extra = delays[match[1] as SlotKey]?.[action];
+    const ranges = rangesBySlot.get(match[1]);
+    if (extra && (!ranges?.length || ranges.some(([start, end]) => start <= round && round <= end))) {
+      const base = config.post_delay ?? defaultDelays[action];
+      config.post_delay = base + extra;
+    }
+  }
 }
 
 function normalizeSimingActionFormat(actions: SimingActionMap): SimingActionMap {
@@ -1183,6 +1229,7 @@ export async function toSimingOperationRemote(
       normalizeSimingActionFormat(JSON.parse(data.content)),
       roundActions,
     );
+    applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
   } catch (e) {
     throw new Error("解析Siming生成结果失败: " + (e as Error).message);
   }
@@ -1192,9 +1239,8 @@ export async function toSimingOperationRemote(
       config.post_delay = delays.roundStart;
     }
   }
-  const delayNode = "抄作业自定义延时";
-  actions[delayNode] = {
-    ...actions[delayNode],
+  actions[SIMING_CUSTOM_DELAY_NODE] = {
+    ...actions[SIMING_CUSTOM_DELAY_NODE],
     round_start_delay: String(delays.roundStart),
   };
 
