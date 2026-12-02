@@ -222,6 +222,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                   <Menu>
                     <MenuItem
                       text="全局等待"
+                      title="开启后，各回合的「额外操作 → 等待」时长大小同步，已添加的等待动作保留原时长。"
                       role="menuitemcheckbox"
                       aria-checked={globalWaitEnabled}
                       labelElement={globalWaitEnabled ? <Icon icon="tick" aria-hidden /> : undefined}
@@ -229,12 +230,22 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                     />
                     <MenuItem
                       text="全局全灭重开"
+                      title={
+                        hasRounds
+                          ? "在每个回合末尾添加「全灭重开」，已有的回合会跳过。"
+                          : "新增回合后，可在每个回合末尾添加「全灭重开」。"
+                      }
                       disabled={!hasRounds}
                       aria-disabled={!hasRounds}
                       onClick={onAddFullRestartToAllRounds}
                     />
                     <MenuItem
                       text="取消全局全灭重开"
+                      title={
+                        hasFullRestartActions
+                          ? "移除所有回合中的「全灭重开」。"
+                          : "当前没有可移除的「全灭重开」动作。"
+                      }
                       disabled={!hasFullRestartActions}
                       aria-disabled={!hasFullRestartActions}
                       onClick={onRemoveFullRestartFromAllRounds}
