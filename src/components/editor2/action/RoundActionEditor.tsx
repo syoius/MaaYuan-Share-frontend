@@ -715,16 +715,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     const normalized = normalizeRoundActions(original);
     const reindexed = reindexRoundActions(normalized);
 
-    setRoundActions((prev) => {
-      const merged: RoundActionsInput = { ...reindexed };
-      // 保留此前存在但已被清空的占位回合，避免 UI 抖动
-      Object.entries(prev).forEach(([roundKey, entries]) => {
-        if (!merged[roundKey] && entries.length === 0) {
-          merged[roundKey] = [];
-        }
-      });
-      return isEqual(prev, merged) ? prev : merged;
-    });
+    setRoundActions((prev) => isEqual(prev, reindexed) ? prev : reindexed);
 
     // 若检测到存在跳号/重复号导致的重算，则回写到全局 actions，保证“首次打开/导入”后立即修正
     if (!isEqual(normalized, reindexed)) {

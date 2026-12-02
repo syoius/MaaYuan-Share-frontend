@@ -1120,7 +1120,7 @@ export async function toSimingOperationRemote(
     attack_delay: String(delays.attack),
     ult_delay: String(delays.ultimate),
     defense_delay: String(delays.defense),
-    actions: roundActions,
+    actions: Object.values(roundActions).some((entries) => entries.length > 0) ? roundActions : {},
   };
 
   // 映射：洞窟 -> level_type=洞窟，cave_type 使用三级分类（catThree）
@@ -1258,6 +1258,17 @@ export async function toSimingOperationRemote(
   }
 
   applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
+  for (const [round, entries] of Object.entries(roundActions)) {
+    const detection = actions[`检测回合${round}`];
+    if (entries.length === 0 && detection?.next) {
+      const missingAction = `回合${round}行动1`;
+      const nextRound = `检测回合${Number(round) + 1}`;
+      // SiMing's generator links each round to Action 1 by default, even when it is empty.
+      detection.next = detection.next.flatMap((route) =>
+        route === missingAction ? (actions[nextRound] ? [nextRound] : []) : [route],
+      );
+    }
+  }
 
   return createSimingOperation(baseOperation, actions);
 }

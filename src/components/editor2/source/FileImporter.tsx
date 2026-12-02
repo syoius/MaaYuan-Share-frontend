@@ -6,6 +6,7 @@ import { useTranslation } from "../../../i18n/i18n";
 import { AppToaster } from "../../Toaster";
 import { roundActionsToEditorActions } from "../action/roundMapping";
 import { toMaaOperation } from "../reconciliation";
+import { simingDetectionRound } from "../siming/constants";
 import { normalizeRecTargetOffset } from "../siming/recTargetOffset";
 import { parseOperationLoose } from "../validation/schema";
 
@@ -84,9 +85,14 @@ const importViaSimingBackend = async (params: {
     throw new Error("Siming导入接口返回空内容");
   }
 
-  const editorActions = roundActionsToEditorActions(
-    data.actions as unknown as Record<string, string[][]>,
-  );
+  const rounds = data.actions as Record<string, string[][]>;
+  for (const key of Object.keys(graph ?? {})) {
+    const round = simingDetectionRound(key);
+    if (round) {
+      rounds[round] ??= [];
+    }
+  }
+  const editorActions = roundActionsToEditorActions(rounds);
   const configInfo = isRecord(data.config_info) ? data.config_info : {};
   const levelName =
     typeof configInfo.level_name === "string" && configInfo.level_name.trim()

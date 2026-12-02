@@ -10,14 +10,15 @@ import { editorActionsToRoundActions, roundActionsToEditorActions } from "./roun
 
 vi.mock("./FloatingActionRecorder", () => ({ FloatingActionRecorder: () => null }));
 
-it("adds and removes full restarts across rounds with one undo step per batch", async () => {
+it("adds and removes full restarts without shifting empty rounds, with one undo step per batch", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const store = createStore();
   const initialRounds = {
     "1": [["1普"]],
-    "2": [["重开:全灭"], ["2大"], ["重开:无橙星"]],
+    "2": [["重开:全灭"]],
+    "3": [["重开:全灭"], ["2大"], ["重开:无橙星"]],
   };
   store.set(editorAtoms.actions, roundActionsToEditorActions(initialRounds));
   const showToast = vi.spyOn(AppToaster, "show").mockReturnValue("batch-restart");
@@ -55,12 +56,13 @@ it("adds and removes full restarts across rounds with one undo step per batch", 
     await runBatch("全局全灭重开");
     expect(readTokens()).toEqual({
       "1": ["1普", "重开:全灭"],
-      "2": ["重开:全灭", "2大", "重开:无橙星"],
-      "3": ["重开:全灭"],
+      "2": ["重开:全灭"],
+      "3": ["重开:全灭", "2大", "重开:无橙星"],
+      "4": ["重开:全灭"],
     });
     expect(store.get(historyAtom).index).toBe(historyBefore + 1);
     expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: "已为 2 个回合添加全灭重开，跳过 1 个已有回合",
+      message: "已为 2 个回合添加全灭重开，跳过 2 个已有回合",
     }));
 
     await runBatch("全局全灭重开");
@@ -68,10 +70,12 @@ it("adds and removes full restarts across rounds with one undo step per batch", 
     expect(showToast).toHaveBeenLastCalledWith({ message: "所有回合都已有全灭重开" });
 
     await runBatch("取消全局全灭重开");
-    expect(readTokens()).toEqual({ "1": ["1普"], "2": ["2大", "重开:无橙星"] });
+    const cleared = { "1": ["1普"], "2": [], "3": ["2大", "重开:无橙星"], "4": [] };
+    expect(readTokens()).toEqual(cleared);
+    expect(host.querySelector("#round-action-controls-2")).not.toBeNull();
     expect(host.querySelector("#round-action-controls-3")).not.toBeNull();
     expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
-      message: "已移除 3 个回合的全灭重开",
+      message: "已移除 4 个回合的全灭重开",
     }));
     expect(store.get(historyAtom).index).toBe(historyBefore + 2);
     expect((await openBatchAction("取消全局全灭重开")).getAttribute("aria-disabled")).toBe("true");
@@ -79,12 +83,21 @@ it("adds and removes full restarts across rounds with one undo step per batch", 
     await act(async () => store.set(historyAtom, (history) => ({ ...history, index: history.index - 1 })));
     expect(readTokens()).toEqual({
       "1": ["1普", "重开:全灭"],
-      "2": ["重开:全灭", "2大", "重开:无橙星"],
-      "3": ["重开:全灭"],
+      "2": ["重开:全灭"],
+      "3": ["重开:全灭", "2大", "重开:无橙星"],
+      "4": ["重开:全灭"],
     });
 
     await act(async () => store.set(historyAtom, (history) => ({ ...history, index: history.index - 1 })));
-    expect(readTokens()).toEqual({ "1": ["1普"], "2": ["重开:全灭", "2大", "重开:无橙星"] });
+    expect(readTokens()).toEqual({
+      "1": ["1普"],
+      "2": ["重开:全灭"],
+      "3": ["重开:全灭", "2大", "重开:无橙星"],
+      "4": [],
+    });
+
+    await act(async () => store.set(historyAtom, (history) => ({ ...history, index: history.index + 2 })));
+    expect(readTokens()).toEqual(cleared);
   } finally {
     await act(async () => root.unmount());
     host.remove();

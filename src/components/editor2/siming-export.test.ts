@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { roundActionsToEditorActions } from "./action/roundMapping";
+import { editorActionsToRoundActions, roundActionsToEditorActions } from "./action/roundMapping";
 import { toEditorOperation, toMaaOperation } from "./reconciliation";
 import { toSimingOperation, toSimingOperationRemote } from "./siming-export";
 import { SIMING_CUSTOM_DELAY_NODE, parseSimingDelayRounds } from "./siming/constants";
@@ -17,6 +17,39 @@ function createOperation() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("exports and restores a middle empty round without shifting later actions", async () => {
+  const base = parseOperationLoose({ stage_name: "主线测试" });
+  const operation = toEditorOperation(base);
+  operation.actions = roundActionsToEditorActions({
+    "1": [["1普"]],
+    "2": [],
+    "3": [["2大"]],
+  });
+  const generated = {
+    检测回合1: { next: ["回合1行动1"] },
+    回合1行动1: { text_doc: "1普", next: ["检测回合2"] },
+    检测回合2: { next: ["回合2行动1"] },
+    检测回合3: { next: ["回合3行动1"] },
+    回合3行动1: { text_doc: "2大" },
+  };
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) =>
+    Response.json({ content: JSON.stringify(generated) }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const source = toMaaOperation(operation);
+  const restoredSource = toEditorOperation(parseOperationLoose(source));
+  const exported = await toSimingOperationRemote(base, restoredSource);
+  const uploaded = JSON.parse(String(fetch.mock.calls[0][1].body)).actions;
+  expect(uploaded["2"]).toEqual([]);
+  expect(uploaded["3"][0][0]).toBe("2大");
+  expect(exported.actions["检测回合2"].next).toEqual(["检测回合3"]);
+  expect(exported.actions["回合2行动1"]).toBeUndefined();
+  const reopened = toEditorOperation(parseOperationLoose(exported));
+  const rounds = editorActionsToRoundActions(reopened.actions);
+  expect(rounds["2"]).toEqual([]);
+  expect(rounds["3"]?.[0][0]).toBe("2大");
+});
 
 it("regenerates legacy recognition while retaining round waits and slot rules", async () => {
   const graph = {
