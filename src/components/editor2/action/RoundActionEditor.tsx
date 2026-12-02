@@ -215,15 +215,6 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
               })}
             </div>
             <div className="flex flex-none items-center gap-1.5 md:gap-2">
-              <button
-                type="button"
-                className="editor-round-pill text-sm flex-shrink-0"
-                data-variant="warm"
-                onClick={onAddRound}
-              >
-                <Icon icon="add" />
-                <span>新增回合</span>
-              </button>
               <Popover2
                 minimal
                 placement="bottom-end"
@@ -260,6 +251,15 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                   <span>全局操作</span>
                 </button>
               </Popover2>
+              <button
+                type="button"
+                className="editor-round-pill text-sm flex-shrink-0"
+                data-variant="warm"
+                onClick={onAddRound}
+              >
+                <Icon icon="add" />
+                <span>新增回合</span>
+              </button>
             </div>
           </div>
           <div className="editor-loop-controls flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto py-1 text-sm text-gray-600 dark:text-gray-300 sm:w-auto sm:justify-end sm:gap-4 sm:overflow-visible sm:py-0">
