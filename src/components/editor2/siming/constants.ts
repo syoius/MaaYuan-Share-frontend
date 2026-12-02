@@ -1,10 +1,12 @@
 import { SLOT_KEYS, type SlotKey } from "../action/tokenUtils";
+import type { CopilotDocV1 } from "../../../models/copilot.schema";
 
 export const DEFAULT_SIMING_ATTACK_DELAY = 3000;
 export const DEFAULT_SIMING_ULTIMATE_DELAY = 5000;
 export const DEFAULT_SIMING_DEFENSE_DELAY = 3000;
 export const DEFAULT_SIMING_ROUND_START_DELAY = 4000;
 export const MAX_SIMING_ROUND_START_DELAY = 60000;
+const LEGACY_SIMING_ROUND_START_DELAY = 2000;
 
 export interface SimingActionDelays {
   attack: number;
@@ -102,14 +104,27 @@ export function normalizeSimingSlotExtraDelays(value: unknown): SimingSlotExtraD
   return delays;
 }
 
-export function readSimingActionDelays(
-  record: Record<string, unknown> | undefined,
-  roundStartFallback?: number,
-): Required<SimingActionDelays> {
+export function simingDetectionRound(key: string): string | undefined {
+  return key.match(/^检测回合(\d+)$/)?.[1];
+}
+
+export function readSimingDelaySettings(actions: CopilotDocV1.SimingActionMap | undefined) {
   const defaults = DEFAULT_SIMING_ACTION_DELAYS;
-  if (!record) {
-    return { ...defaults };
-  }
+  const record = actions?.[SIMING_CUSTOM_DELAY_NODE] ?? {};
+  const savedRoundDelays = Object.entries(actions ?? {}).flatMap(([key, node]) => {
+    const round = simingDetectionRound(key);
+    const value = node.postDelay ?? node.post_delay;
+    const delay = typeof value === "number" || (typeof value === "string" && value.trim())
+      ? Number(value)
+      : NaN;
+    return round && Number.isSafeInteger(delay) && delay >= 0 ? [[round, delay] as const] : [];
+  });
+  const firstDelay = savedRoundDelays[0]?.[1];
+  const uniformDelay = savedRoundDelays.every(([, delay]) => delay === firstDelay) ? firstDelay : undefined;
+  const fallback = actions && Object.keys(actions).length > 0
+    ? uniformDelay ?? LEGACY_SIMING_ROUND_START_DELAY
+    : defaults.roundStart;
+  const roundStart = normalizeSimingRoundStartDelay(record.round_start_delay ?? record.roundStartDelay ?? fallback);
 
   const normalize = (value: unknown, fallback: number) => {
     const numberLike = Number(value);
@@ -127,10 +142,14 @@ export function readSimingActionDelays(
     return fallback;
   };
 
-  return {
+  const delays: Required<SimingActionDelays> = {
     attack: read(["attack_delay", "attackDelay"], defaults.attack),
     ultimate: read(["ult_delay", "ultimate_delay", "ultDelay"], defaults.ultimate),
     defense: read(["defense_delay", "defence_delay", "defenseDelay"], defaults.defense),
-    roundStart: normalizeSimingRoundStartDelay(record.round_start_delay ?? record.roundStartDelay ?? roundStartFallback),
+    roundStart,
   };
+  const roundStartOverrides: Record<string, number> = Object.fromEntries(
+    savedRoundDelays.filter(([, delay]) => delay !== roundStart),
+  );
+  return { delays, roundStartOverrides };
 }

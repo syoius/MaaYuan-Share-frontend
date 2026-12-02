@@ -44,7 +44,50 @@ describe("Siming round-start delay", () => {
     const legacy = toEditorOperation(
       parseOperationLoose({ siming_actions: { "抄作业自定义延时": { attack_delay: "2300" } } }),
     );
-    expect(legacy.simingActionDelays).toEqual({ ...delays, roundStart: 4000 });
+    expect(legacy.simingActionDelays).toEqual({ ...delays, roundStart: 2000 });
+    expect(toEditorOperation(parseOperationLoose({})).simingActionDelays?.roundStart).toBe(4000);
+  });
+
+  it.each([
+    { saved: [2000, 2000, 2000], fallback: 2000 },
+    { saved: [4000, 4000, 4000], fallback: 4000 },
+    { saved: [2000, 0, 65000], fallback: 2000 },
+  ])("preserves legacy waits $saved when regenerating an unchanged operation", async ({ saved, fallback }) => {
+    const detectionNodes = Object.fromEntries(saved.map((post_delay, index) => [
+      `检测回合${index + 1}`, { post_delay },
+    ]));
+    const base = parseOperationLoose({
+      siming_actions: {
+        ...detectionNodes,
+        回合1行动1: { text_doc: "1普" },
+        回合2行动1: { text_doc: "1普" },
+        回合3行动1: { text_doc: "1普" },
+      },
+    });
+    const operation = toEditorOperation(base);
+    expect(operation.simingActionDelays?.roundStart).toBe(fallback);
+
+    const roundWaits = (actions: ReturnType<typeof toSimingOperation>["actions"]) =>
+      saved.map((_, index) => actions[`检测回合${index + 1}`]?.post_delay);
+    const source = toMaaOperation(operation);
+    const reopened = toEditorOperation(parseOperationLoose(source));
+    expect(roundWaits(toSimingOperation(source, reopened).actions)).toEqual(saved);
+
+    const generated = Object.fromEntries(saved.map((_, index) => [
+      `检测回合${index + 1}`, { post_delay: 4000 },
+    ]));
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ content: JSON.stringify(generated) }),
+    ));
+    const exported = await toSimingOperationRemote(source, reopened);
+    expect(roundWaits(exported.actions)).toEqual(saved);
+
+    reopened.simingRoundStartOverrides = undefined;
+    reopened.simingActionDelays = { ...delays, roundStart: 3500 };
+    const unifiedSource = toMaaOperation(reopened);
+    const unified = toEditorOperation(parseOperationLoose(unifiedSource));
+    expect(unified.simingRoundStartOverrides).toBeUndefined();
+    expect(roundWaits((await toSimingOperationRemote(unifiedSource, unified)).actions)).toEqual([3500, 3500, 3500]);
   });
 
   it("updates the round wait in the existing generator response", async () => {

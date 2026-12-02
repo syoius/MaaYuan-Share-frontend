@@ -14,7 +14,8 @@ import {
   SIMING_CUSTOM_DELAY_NODE,
   normalizeSimingRoundStartDelay,
   normalizeSimingSlotExtraDelays,
-  readSimingActionDelays,
+  readSimingDelaySettings,
+  simingDetectionRound,
 } from "./siming/constants";
 import {
   EditorAction,
@@ -167,7 +168,11 @@ export function toEditorOperation(source: CopilotOperationLoose): EditorOperatio
     }
   }
   const delayNode = simingActions?.[SIMING_CUSTOM_DELAY_NODE];
-  hydrated.simingActionDelays = readSimingActionDelays(delayNode);
+  const { delays, roundStartOverrides } = readSimingDelaySettings(simingActions);
+  hydrated.simingActionDelays = delays;
+  if (Object.keys(roundStartOverrides).length > 0) {
+    hydrated.simingRoundStartOverrides = roundStartOverrides;
+  }
   const slotDelays = normalizeSimingSlotExtraDelays(delayNode?.slotExtraDelays);
   if (Object.keys(slotDelays).length > 0) {
     hydrated.simingSlotExtraDelays = slotDelays;
@@ -184,7 +189,7 @@ export function toEditorOperation(source: CopilotOperationLoose): EditorOperatio
 export function toMaaOperation(operation: EditorOperation): CopilotOperationLoose {
   operation = JSON.parse(JSON.stringify(operation));
   const dehydrated = dehydrateOperation(operation);
-  const { simingActionDelays, simingSlotExtraDelays, ...restDehydrated } = dehydrated;
+  const { simingActionDelays, simingRoundStartOverrides, simingSlotExtraDelays, ...restDehydrated } = dehydrated;
   const delays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...simingActionDelays };
   const roundStart = normalizeSimingRoundStartDelay(delays.roundStart);
   const slotDelays = normalizeSimingSlotExtraDelays(simingSlotExtraDelays);
@@ -207,6 +212,13 @@ export function toMaaOperation(operation: EditorOperation): CopilotOperationLoos
       ...restDehydrated.simingActions,
       [SIMING_CUSTOM_DELAY_NODE]: delayNode,
     };
+  }
+  for (const [key, node] of Object.entries(restDehydrated.simingActions ?? {})) {
+    const round = simingDetectionRound(key);
+    if (round && node) {
+      delete node.post_delay;
+      node.postDelay = simingRoundStartOverrides?.[round] ?? roundStart;
+    }
   }
   const converted = {
     ...restDehydrated,

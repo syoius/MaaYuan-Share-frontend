@@ -25,6 +25,7 @@ export type EditorOperationBase = Simplify<
     minimumRequired: string;
     doc: PartialDeep<CopilotDocV1.Doc>;
     simingActionDelays?: SimingActionDelays;
+    simingRoundStartOverrides?: Record<string, number>;
     simingSlotExtraDelays?: SimingSlotExtraDelays;
     /**
      * 活动关卡可指定的司命识别关键字（会在导出 Siming 配置时使用）

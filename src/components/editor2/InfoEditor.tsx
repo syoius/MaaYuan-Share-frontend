@@ -125,7 +125,8 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
   }, [info.difficulty, setInfo]);
 
   const simingDelays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...info.simingActionDelays };
-  const activePreset = SIMING_PRESETS.find(({ delays }) =>
+  const hasRoundStartOverrides = Boolean(Object.keys(info.simingRoundStartOverrides ?? {}).length);
+  const activePreset = !hasRoundStartOverrides && SIMING_PRESETS.find(({ delays }) =>
     SIMING_DELAY_FIELDS.every((field) => simingDelays[field] === delays[field]),
   );
   const [delaySlot, setDelaySlot] = useState<SlotKey>("1");
@@ -150,6 +151,7 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
     edit(() => {
       setInfo((prev) => {
         prev.simingActionDelays = { ...delays };
+        prev.simingRoundStartOverrides = undefined;
       });
       return {
         action: "set-siming-preset",
@@ -184,6 +186,9 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
     undefined;
 
   const updateSimingDelay = (key: keyof typeof DEFAULT_SIMING_ACTION_DELAYS, nextValue: number) => {
+    if (!Number.isFinite(nextValue)) {
+      return;
+    }
     const normalized = Math.max(0, Math.round(nextValue));
     if (simingDelays[key] === normalized) {
       return;
@@ -194,6 +199,9 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
           prev.simingActionDelays = { ...DEFAULT_SIMING_ACTION_DELAYS };
         }
         prev.simingActionDelays[key] = normalized;
+        if (key === "roundStart") {
+          prev.simingRoundStartOverrides = undefined;
+        }
       });
       return {
         action: "set-siming-delay",
@@ -858,6 +866,11 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
                 updateSimingDelay("roundStart", Math.min(value, MAX_SIMING_ROUND_START_DELAY))
               }
             />
+            {hasRoundStartOverrides && (
+              <span className="text-xs whitespace-normal">
+                {simingLabels.siming_delay_round_start_preserved}
+              </span>
+            )}
           </div>
         </div>
         <details className="mt-3 text-sm">

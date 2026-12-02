@@ -560,6 +560,10 @@
           "cn": "回合前等待",
           "zh_tw": "回合前等待"
         },
+        "siming_delay_round_start_preserved": {
+          "cn": "已保留各回合原有等待。修改此值或选择快捷模式可统一。",
+          "zh_tw": "已保留各回合原有等待。修改此值或選擇快捷模式可統一。"
+        },
         "siming_delay_slot": {
           "cn": "号位",
           "zh_tw": "號位"

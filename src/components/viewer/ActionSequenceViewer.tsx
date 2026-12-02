@@ -31,7 +31,7 @@ import {
   SIMING_CUSTOM_DELAY_NODE,
   SIMING_SLOT_DELAY_ACTIONS,
   normalizeSimingSlotExtraDelays,
-  readSimingActionDelays,
+  readSimingDelaySettings,
 } from '../editor2/siming/constants'
 import {
   getRecorderAttackNumber,
@@ -407,9 +407,7 @@ function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap
     defense: labels.siming_delay_defense,
     roundStart: labels.siming_delay_round_start,
   }
-  const roundDetection = Object.entries(actions).find(([key]) => /^检测回合\d+$/.test(key))?.[1]
-  const roundDelay = roundDetection?.postDelay ?? roundDetection?.post_delay
-  const delays = readSimingActionDelays(delayNode, typeof roundDelay === 'number' ? roundDelay : undefined)
+  const { delays, roundStartOverrides } = readSimingDelaySettings(actions)
   const slotDelays = normalizeSimingSlotExtraDelays(delayNode.slotExtraDelays ?? delayNode.slot_extra_delays)
   const slotsWithDelays = SLOT_KEYS.filter((slot) =>
     SIMING_SLOT_DELAY_ACTIONS.some((action) => slotDelays[slot]?.[action]),
@@ -426,6 +424,15 @@ function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap
           </div>
         ))}
       </dl>
+      {Object.keys(roundStartOverrides).length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
+          {Object.entries(roundStartOverrides).map(([round, delay]) => (
+            <li key={round}>
+              {t.components.viewer.OperationViewer.round_title({ round: Number(round) })} {labels.siming_delay_round_start} {delay / 1000} s
+            </li>
+          ))}
+        </ul>
+      )}
       {slotsWithDelays.length > 0 && (
         <div className="border-t border-gray-200 pt-3 text-sm dark:border-gray-600">
           <h5 className="mb-2 text-sm font-medium">{labels.siming_slot_extra_delay}</h5>

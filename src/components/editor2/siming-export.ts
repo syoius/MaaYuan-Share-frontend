@@ -12,6 +12,7 @@ import {
   normalizeSimingRoundStartDelay,
   normalizeSimingSlotExtraDelays,
   parseSimingDelayRounds,
+  simingDetectionRound,
   type SimingActionDelays,
   type SimingSlotDelayAction,
 } from "./siming/constants";
@@ -911,6 +912,7 @@ export function toSimingOperation(
     editorOperation.simingActionDelays ?? DEFAULT_SIMING_ACTION_DELAYS,
   );
   const actions = buildRoundNodes(roundActions, delays);
+  applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
   applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
 
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
@@ -931,6 +933,23 @@ const slotDelayActionByToken: Record<string, SimingSlotDelayAction> = {
   大: "ultimate",
   下: "defense",
 };
+
+function applyRoundStartDelays(
+  actions: SimingActionMap,
+  roundStart: number,
+  overrides: EditorOperation["simingRoundStartOverrides"],
+) {
+  for (const [key, config] of Object.entries(actions)) {
+    const round = simingDetectionRound(key);
+    if (round) {
+      config.post_delay = overrides?.[round] ?? roundStart;
+    }
+  }
+  actions[SIMING_CUSTOM_DELAY_NODE] = {
+    ...actions[SIMING_CUSTOM_DELAY_NODE],
+    round_start_delay: String(roundStart),
+  };
+}
 
 function applySlotExtraDelays(
   actions: SimingActionMap,
@@ -1234,15 +1253,7 @@ export async function toSimingOperationRemote(
     throw new Error("解析Siming生成结果失败: " + (e as Error).message);
   }
 
-  for (const [key, config] of Object.entries(actions)) {
-    if (/^检测回合\d+$/.test(key)) {
-      config.post_delay = delays.roundStart;
-    }
-  }
-  actions[SIMING_CUSTOM_DELAY_NODE] = {
-    ...actions[SIMING_CUSTOM_DELAY_NODE],
-    round_start_delay: String(delays.roundStart),
-  };
+  applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
 
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
   const rest = { ...cloned } as Record<string, unknown>;
