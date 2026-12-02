@@ -315,6 +315,9 @@ it("inserts successive actions from the existing controls after the chosen actio
       root.render(createElement(Provider, { store }, createElement(ActionEditor))),
     );
     await click(host.querySelector<HTMLButtonElement>('button[aria-label^="编辑动作："]')!);
+    const followingAction = host.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="编辑动作："]',
+    )[1];
     await click(document.querySelector<HTMLButtonElement>('button[aria-label="在此动作后插入"]')!);
 
     const controls = () => host.querySelector("#round-action-controls-1")!;
@@ -330,6 +333,7 @@ it("inserts successive actions from the existing controls after the chosen actio
       slot.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await clickControl("圈");
+    expect(host.querySelectorAll('button[aria-label^="编辑动作："]')[2]).toBe(followingAction);
     await clickControl("←");
     await clickControl("＋额外");
     await clickControl("＋重开");

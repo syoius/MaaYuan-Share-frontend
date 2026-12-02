@@ -92,7 +92,14 @@ const BASIC_ACTION_LABEL_MAP: Record<RoundFormState["basicAction"], string> = {
   sp: "圈",
 };
 
-const getActionSortableId = (roundKey: string, index: number) => `${roundKey}-action-${index}`;
+function getActionSortableIds(roundKey: string, actions: string[][]): string[] {
+  const counts = new Map<string, number>();
+  return actions.map(([token]) => {
+    const count = (counts.get(token) ?? 0) + 1;
+    counts.set(token, count);
+    return `${roundKey}-action-${token}-${count}`;
+  });
+}
 const EXTRA_TYPES = [
   { value: "wait", label: "等待" },
   { value: "auto", label: "开启自动战斗" },
@@ -1678,7 +1685,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               {roundKeys.map((roundKey, roundIndex) => {
                 const actions = roundActions[roundKey] ?? [];
                 const form = roundForms[roundKey] ?? defaultFormState();
-                const actionItems = actions.map((_, index) => getActionSortableId(roundKey, index));
+                const actionItems = getActionSortableIds(roundKey, actions);
 
                 if (viewMode === "round") {
                   return (
@@ -1725,8 +1732,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                               <ul className="flex flex-wrap gap-2 p-0 m-0 list-none">
                                 {actions.map((entry, index) => (
                                   <Sortable
-                                    key={getActionSortableId(roundKey, index)}
-                                    id={getActionSortableId(roundKey, index)}
+                                    key={actionItems[index]}
+                                    id={actionItems[index]}
                                     data={{ type: "action", roundKey, index }}
                                     className="list-none"
                                   >
