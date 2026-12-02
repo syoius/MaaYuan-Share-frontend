@@ -6,11 +6,13 @@ import {
   getRecorderSpawnedTargetIndices,
   getRecorderDeadTargetIndices,
   isRecorderAutomaticTargetSwitchMetadata,
+  isRecorderExplicitTargetMetadata,
   parseRecorderDeadTargetFallbackMetadata,
   parseRecorderSpawnedTargetMetadata,
   parseRecorderDeadTargetMetadata,
   parseRecorderTargetMetadata,
   serializeRecorderDeadTargetFallbackMetadata,
+  serializeRecorderTargetMetadata,
 } from "./recordingUtils";
 import type { RecorderDeadTargetFallback } from "./recordingUtils";
 
@@ -25,6 +27,7 @@ export interface ParsedRoundAction {
   slot?: number;
   payload?: number | string;
   targetIndex?: number;
+  targetExplicit?: boolean;
   deadTargetIndices?: number[];
   deadTargetFallbacks?: RecorderDeadTargetFallback[];
   spawnedTargetIndices?: number[];
@@ -111,6 +114,7 @@ export function parseRoundActions(input: RoundActionsInput): ParsedRoundAction[]
           targetIndex: metadata
             .map((value) => parseRecorderTargetMetadata(value))
             .find((value) => value !== undefined),
+          targetExplicit: metadata.some(isRecorderExplicitTargetMetadata),
           deadTargetIndices,
           deadTargetFallbacks,
           spawnedTargetIndices,
@@ -161,7 +165,10 @@ function appendRecorderMetadataToAction(
     ...action,
     ...(parsed.targetIndex === undefined
       ? {}
-      : { recorderTargetIndex: parsed.targetIndex }),
+      : {
+          recorderTargetIndex: parsed.targetIndex,
+          ...(parsed.targetExplicit ? { recorderTargetExplicit: true } : {}),
+        }),
     ...(parsed.automaticTargetSwitch
       ? { recorderAutomaticTargetSwitch: true }
       : {}),
@@ -500,6 +507,7 @@ export function editorActionsToRoundActions(actions: EditorAction[]): RoundActio
     const meta = {
       ...legacyMeta,
       targetIndex: action.recorderTargetIndex ?? legacyMeta.targetIndex,
+      targetExplicit: action.recorderTargetExplicit ?? legacyMeta.targetExplicit,
       deadTargetIndices:
         action.recorderDeadTargetIndices ?? legacyMeta.deadTargetIndices ?? [],
       deadTargetFallbacks:
@@ -521,8 +529,9 @@ export function editorActionsToRoundActions(actions: EditorAction[]): RoundActio
       result[roundKey] = [];
     }
     const entry = [token];
-    if (meta.targetIndex !== undefined) {
-      entry.push(`目标位:${meta.targetIndex}`);
+    const target = serializeRecorderTargetMetadata(meta.targetIndex, meta.targetExplicit);
+    if (target !== undefined) {
+      entry.push(target);
     }
     if (meta.automaticTargetSwitch) {
       entry.push("自动切换");
@@ -582,6 +591,7 @@ function extractMetadataFromDoc(doc?: string) {
     targetIndex: bracketValues
       .map((value) => parseRecorderTargetMetadata(value))
       .find((value) => value !== undefined),
+    targetExplicit: bracketValues.some(isRecorderExplicitTargetMetadata),
     deadTargetIndices: bracketValues
       .map((value) => parseRecorderDeadTargetMetadata(value))
       .filter((value): value is number => value !== undefined),

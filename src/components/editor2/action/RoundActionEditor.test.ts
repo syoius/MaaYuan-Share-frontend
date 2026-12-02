@@ -376,6 +376,76 @@ it("inserts successive actions from the existing controls after the chosen actio
   }
 });
 
+it.each([true, false])("warns only for explicitly selected targets (%s) and preserves each action", async (explicit) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  store.set(editorAtoms.operationBase, {
+    ...store.get(editorAtoms.operationBase),
+    recorderMeta: {
+      version: 2,
+      initialEnemies: [1, 2, 3],
+      initialMain: 1,
+      changes: explicit ? {} : { "1": { "2": { target: 2 } } },
+    },
+  });
+  const switchEntry = explicit ? ["额外:右侧目标", "自动切换"] : ["额外:右侧目标"];
+  store.set(editorAtoms.actions, roundActionsToEditorActions({
+    "1": [["1普", "目标位:1"], switchEntry, explicit ? ["2普", "指定目标位:2"] : ["2普"]],
+    "2": [switchEntry, ["3普", "目标位:3"]],
+  }));
+  const showToast = vi.spyOn(AppToaster, "show").mockReturnValue("manual-target-switch");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    const firstAttack = host.querySelector<HTMLButtonElement>('button[aria-label^="编辑动作："]')!;
+    await act(async () => firstAttack.click());
+    const insert = document.querySelector<HTMLButtonElement>('button[aria-label="在此动作后插入"]')!;
+    await act(async () => insert.click());
+
+    const controls = host.querySelector("#round-action-controls-1")!;
+    const clickControl = async (label: string) => {
+      const button = Array.from(controls.querySelectorAll("button"))
+        .find((candidate) => candidate.textContent === label)!;
+      await act(async () => button.click());
+    };
+    await clickControl("→");
+    if (explicit) {
+      expect(showToast).toHaveBeenCalledWith({
+        intent: "warning",
+        message: "后续动作已有指定目标，请查看「快速编辑」页面，确认敌方目标。",
+      }, "manual-target-switch");
+    }
+    expect(controls.querySelector('[role="status"]')?.textContent).toBe("在第 2 个动作后插入");
+    await clickControl("→");
+    expect(controls.querySelector('[role="status"]')?.textContent).toBe("在第 3 个动作后插入");
+    await clickControl("＋额外");
+    expect(showToast).toHaveBeenCalledTimes(explicit ? 2 : 0);
+
+    const rounds = editorActionsToRoundActions(store.get(editorAtoms.actions));
+    expect(rounds["1"]).toEqual([
+      ["1普", "目标位:1"],
+      ["额外:右侧目标"],
+      ["额外:右侧目标"],
+      ["额外:等待:1000"],
+      switchEntry,
+      ["2普", explicit ? "指定目标位:2" : "目标位:2"],
+    ]);
+    expect(rounds["2"]).toEqual([
+      switchEntry, ["3普", "目标位:3"],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    showToast.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("edits a wait in place from either view and accepts zero or a custom duration", async () => {
   const host = document.createElement("div");
   document.body.append(host);

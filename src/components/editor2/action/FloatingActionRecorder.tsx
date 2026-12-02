@@ -342,6 +342,7 @@ export function FloatingActionRecorder({
   const targetSwitchTimerRef = useRef<number | null>(null)
   const targetSwitchSequenceRef = useRef(0)
   const targetSwitchPendingTargetRef = useRef<number | null>(null)
+  const explicitTargetRef = useRef<number | null>(null)
 
   const cancelTargetSwitchAnimation = useCallback(() => {
     if (targetSwitchTimerRef.current !== null) {
@@ -653,6 +654,7 @@ export function FloatingActionRecorder({
 
       cancelTargetSwitchAnimation()
 
+      explicitTargetRef.current = targetIndex
       const currentTargetIndex = targetSwitchPreviewIndex ?? selectedTargetIndex
       const path = getRecorderTargetSwitchPath(
         currentTargetIndex,
@@ -719,6 +721,7 @@ export function FloatingActionRecorder({
         currentRound,
         token,
         targetIndex,
+        targetIndex === explicitTargetRef.current,
       )
       onChange(
         rebuildRecorderTargetSwitches(
@@ -1199,7 +1202,7 @@ export function FloatingActionRecorder({
 
       onChange(
         rebuildRecorderTargetSwitches(
-          setRecorderTokenTarget(roundActions, round, index, targetIndex),
+          setRecorderTokenTarget(roundActions, round, index, targetIndex, true),
           availableTargetIndices,
           initialMain,
         ),

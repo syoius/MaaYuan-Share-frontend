@@ -229,6 +229,7 @@ export function toMaaOperation(operation: EditorOperation): CopilotOperationLoos
         intermediatePreDelay,
         intermediatePostDelay,
         recorderTargetIndex: _recorderTargetIndex,
+        recorderTargetExplicit: _recorderTargetExplicit,
         recorderAutomaticTargetSwitch: _recorderAutomaticTargetSwitch,
         recorderDeadTargetIndices: _recorderDeadTargetIndices,
         recorderDeadTargetFallbacks: _recorderDeadTargetFallbacks,

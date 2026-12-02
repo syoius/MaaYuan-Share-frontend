@@ -131,9 +131,12 @@ const importViaSimingBackend = async (params: {
   const maaOperation = toMaaOperation(
     editorOperation as unknown as Parameters<typeof toMaaOperation>[0],
   );
-  // The reverse API returns action tokens and level information, but drops node timings and slot rules.
+  const hasAutomaticSwitch = Object.values(graph ?? {}).some(
+    (node) => (node?.recorder_automatic_target_switch ?? node?.recorderAutomaticTargetSwitch) === true,
+  );
+  // The reverse API drops node timings, slot rules, and automatic switch markers.
   return JSON.stringify(
-    graph ? { ...maaOperation, siming_actions: graph } : maaOperation,
+    graph ? { ...maaOperation, actions: hasAutomaticSwitch ? [] : maaOperation.actions, siming_actions: graph } : maaOperation,
     null,
     2,
   );

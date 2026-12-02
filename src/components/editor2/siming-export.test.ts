@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { editorActionsToRoundActions, roundActionsToEditorActions } from "./action/roundMapping";
+import { hydrateRoundActionsWithRecorderMeta, syncRecorderMetaFromRoundActions } from "./action/recorderMeta";
 import { toEditorOperation, toMaaOperation } from "./reconciliation";
 import { toSimingOperation, toSimingOperationRemote } from "./siming-export";
 import { SIMING_CUSTOM_DELAY_NODE, parseSimingDelayRounds } from "./siming/constants";
@@ -17,6 +18,41 @@ function createOperation() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("preserves the distinction between inferred and explicitly selected targets after export", () => {
+  const base = parseOperationLoose({ stage_name: "主线测试" });
+  const operation = toEditorOperation(base);
+  const rounds = { "1": [["1普", "目标位:1"], ["2普", "指定目标位:2"]] };
+  operation.actions = roundActionsToEditorActions(rounds);
+  operation.recorderMeta = syncRecorderMetaFromRoundActions(undefined, rounds);
+
+  const reopened = toEditorOperation(parseOperationLoose(toSimingOperation(toMaaOperation(operation), operation)));
+  expect(hydrateRoundActionsWithRecorderMeta(
+    editorActionsToRoundActions(reopened.actions),
+    reopened.recorderMeta,
+  )).toEqual(rounds);
+});
+
+it("round-trips automatic target switches separately from explicit switches", async () => {
+  const base = parseOperationLoose({ stage_name: "主线测试" });
+  const operation = toEditorOperation(base);
+  operation.actions = roundActionsToEditorActions({
+    "1": [["额外:右侧目标"], ["额外:右侧目标", "自动切换"], ["2普", "目标位:3"]],
+  });
+  const generated = {
+    回合1行动1: { text_doc: "右侧目标" },
+    回合1行动2: { text_doc: "右侧目标" },
+    回合1行动3: { text_doc: "2普" },
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ content: JSON.stringify(generated) })));
+  const exported = await toSimingOperationRemote(base, operation);
+  expect(exported.actions["回合1行动1"]).not.toHaveProperty("recorder_automatic_target_switch");
+  expect(exported.actions["回合1行动2"].recorder_automatic_target_switch).toBe(true);
+  const reopened = toEditorOperation(parseOperationLoose(exported));
+  expect(editorActionsToRoundActions(reopened.actions)["1"].slice(0, 2)).toEqual(
+    [["额外:右侧目标"], ["额外:右侧目标", "自动切换"]],
+  );
+});
 
 it("exports and restores a middle empty round without shifting later actions", async () => {
   const base = parseOperationLoose({ stage_name: "主线测试" });

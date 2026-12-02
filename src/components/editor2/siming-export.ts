@@ -2,6 +2,11 @@ import { CopilotDocV1 } from "../../models/copilot.schema";
 import type { Level } from "../../models/operation";
 import { OpDifficulty, OpDifficultyBitFlag } from "../../models/operation";
 import { RoundActionsInput, editorActionsToRoundActions } from "./action/roundMapping";
+import {
+  RECORDER_AUTOMATIC_TARGET_SWITCH_METADATA,
+  isRecorderAutomaticTargetSwitchMetadata,
+  isRecorderTargetSwitchToken,
+} from "./action/recordingUtils";
 import type { SlotKey } from "./action/tokenUtils";
 import {
   DEFAULT_SIMING_ACTION_DELAYS,
@@ -628,6 +633,7 @@ function buildRoundNodes(
         }
         const config = ensureNextArray(extra);
         applyDelayFromToken(config, token, delays);
+        markAutomaticTargetSwitch(config, token, entry);
         result[actionKey] = config;
       } else {
         const templateKey = templateKeyFromToken(token);
@@ -778,7 +784,10 @@ export function simingActionsToRoundActions(
     const tokens = roundMap[roundKey];
     const token = inferSimingToken(config);
     if (token) {
-      tokens.push([token]);
+      const automatic = config.recorderAutomaticTargetSwitch ?? config.recorder_automatic_target_switch;
+      tokens.push(automatic === true && isRecorderTargetSwitchToken(token)
+        ? [token, RECORDER_AUTOMATIC_TARGET_SWITCH_METADATA]
+        : [token]);
     }
     const next = (config.next ?? []).filter((item) => item !== "史子眇sp");
     if (next.includes(RESTART_FULL_TARGET)) {
@@ -1012,7 +1021,17 @@ function normalizeSimingActionFormat(actions: SimingActionMap): SimingActionMap 
   return result;
 }
 
-function patchRestartDetectionActions(
+function markAutomaticTargetSwitch(config: SimingActionConfig, token: string, entry: string[]) {
+  if (
+    isRecorderTargetSwitchToken(token) &&
+    config.text_doc === token.slice("额外:".length) &&
+    entry.slice(1).some(isRecorderAutomaticTargetSwitchMetadata)
+  ) {
+    config.recorder_automatic_target_switch = true;
+  }
+}
+
+function patchGeneratedActionMetadata(
   actions: SimingActionMap,
   roundActions: RoundActionsInput,
 ): SimingActionMap {
@@ -1048,6 +1067,10 @@ function patchRestartDetectionActions(
       }
 
       if (!token.startsWith("重开:")) {
+        const config = actions[`回合${roundKey}行动${actionIndex}`];
+        if (config) {
+          markAutomaticTargetSwitch(config, token, entry);
+        }
         actionIndex += 1;
       }
     }
@@ -1248,7 +1271,7 @@ export async function toSimingOperationRemote(
 
   let actions: SimingActionMap;
   try {
-    actions = patchRestartDetectionActions(
+    actions = patchGeneratedActionMetadata(
       normalizeSimingActionFormat(JSON.parse(data.content)),
       roundActions,
     );

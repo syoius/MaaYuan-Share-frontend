@@ -34,7 +34,11 @@ import {
   syncRecorderMetaFromRoundActions,
   type RecorderMetaPatch,
 } from "./recorderMeta";
-import { isRecorderTargetSwitchToken } from "./recordingUtils";
+import {
+  isRecorderAttackToken,
+  isRecorderExplicitTargetMetadata,
+  isRecorderTargetSwitchToken,
+} from "./recordingUtils";
 import type { BasicActionSymbol, ChipVariant } from "./tokenUtils";
 import {
   SLOT_KEYS,
@@ -1009,6 +1013,12 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   const handleAddToken = useCallback(
     (roundKey: string, token: string) => {
       const insertion = activeInsertion?.roundKey === roundKey ? activeInsertion : null;
+      const insertIndex = insertion ? insertion.index + 1 : (roundActions[roundKey]?.length ?? 0);
+      const followingEntries = isRecorderTargetSwitchToken(token)
+        ? roundKeys.flatMap((key) =>
+            Number(key) < Number(roundKey) ? [] : roundActions[key].slice(key === roundKey ? insertIndex : 0),
+          )
+        : [];
       applyRoundActions((current) => {
         const round = current[roundKey] ?? [];
         if (insertion && round[insertion.index]?.[0] !== insertion.token) {
@@ -1019,11 +1029,25 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         nextRound.splice(index, 0, [token]);
         return { ...current, [roundKey]: nextRound };
       });
+      if (
+        followingEntries.some(([action, ...metadata]) =>
+          isRecorderAttackToken(action) &&
+          metadata.some(isRecorderExplicitTargetMetadata),
+        )
+      ) {
+        AppToaster.show(
+          {
+            intent: "warning",
+            message: "后续动作已有指定目标，请查看「快速编辑」页面，确认敌方目标。",
+          },
+          "manual-target-switch",
+        );
+      }
       if (insertion) {
-        setInsertionPoint({ roundKey, index: insertion.index + 1, token });
+        setInsertionPoint({ roundKey, index: insertIndex, token });
       }
     },
-    [activeInsertion, applyRoundActions],
+    [activeInsertion, applyRoundActions, roundActions, roundKeys],
   );
 
   const handleReplaceToken = useCallback(

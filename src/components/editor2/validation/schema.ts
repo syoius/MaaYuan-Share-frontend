@@ -279,6 +279,8 @@ const recorder_meta = z
           z
             .object({
               target: z.number().int().optional(),
+              target_explicit: z.boolean().optional(),
+              targetExplicit: z.boolean().optional(),
               left: z.number().int().min(0).optional(),
               right: z.number().int().min(0).optional(),
               dead: z.array(z.number().int()).optional(),
