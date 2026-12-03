@@ -460,34 +460,22 @@ export const detectXlsxPalette = (
 
   const map = new Map<string, DetectedColor>();
   const defaultHex = getDefaultColorHex(config);
-  let hasNoFillOrDefault = false;
 
   for (let r = firstRow; r <= range.e.r; r += 1) {
     for (let c = firstStation; c < firstStation + COLUMNS.length; c += 1) {
       const cell = readCell(sheet, r, c);
       if (!cell || (numbered && !cellText(cell))) continue;
       const rawFillHex = getCellFillRgbHex(cell);
-      if (!rawFillHex) {
-        hasNoFillOrDefault = true;
-        continue;
-      }
-      const fillHex = rawFillHex.toUpperCase() === "#FFFFFF" ? defaultHex : rawFillHex;
-      const hexNoHash = fillHex.replace("#", "");
-      const r8 = parseInt(hexNoHash.slice(0, 2), 16);
-      const g8 = parseInt(hexNoHash.slice(2, 4), 16);
-      const b8 = parseInt(hexNoHash.slice(4, 6), 16);
-      const label = rgbToNamedColor(r8, g8, b8);
+      const fillHex = !rawFillHex || rawFillHex === "#FFFFFF" ? defaultHex : rawFillHex;
       if (!map.has(fillHex)) {
-        map.set(fillHex, { label, rgb: fillHex });
+        map.set(fillHex, { label: hexToNamedColor(fillHex), rgb: fillHex });
       }
     }
   }
 
-  if (hasNoFillOrDefault && !map.has(defaultHex)) {
-    map.set(defaultHex, { label: hexToNamedColor(defaultHex), rgb: defaultHex });
-  }
-
-  return Array.from(map.values());
+  const defaultColor = map.get(defaultHex);
+  map.delete(defaultHex);
+  return defaultColor ? [defaultColor, ...map.values()] : Array.from(map.values());
 };
 
 const getActionTemplate = (actionCode: string) => {

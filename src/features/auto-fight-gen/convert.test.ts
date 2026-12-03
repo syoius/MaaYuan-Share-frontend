@@ -256,16 +256,16 @@ describe('AutoFightGen Excel import', () => {
     const colored = Uint8Array.from(
       CFB.write(zip, { type: 'buffer', fileType: 'zip' }),
     ).buffer
+    const palette = detectXlsxPalette(colored).map(({ rgb }) => rgb)
+    expect(palette).toEqual(['#FFFFFF', '#0000FF'])
     expect(
-      detectXlsxPalette(colored)
-        .map(({ rgb }) => rgb)
-        .sort(),
-    ).toEqual(['#0000FF', '#FFFFFF'])
+      detectXlsxPalette(colored, { defaultColorHex: '#CCCCCC' }).map(({ rgb }) => rgb),
+    ).toEqual(['#CCCCCC', '#0000FF'])
     expect(roundActions(convert(colored), 1)).toEqual(['1普', '1大'])
     const mapped = convert(colored, {
       useColor: true,
       colorList: ['A', 'B'],
-      paletteHexList: ['#FFFFFF', '#0000FF'],
+      paletteHexList: palette,
       colorTokenList: ['A', 'B'],
     })
     expect(roundActions(mapped, 1)).toEqual(['1普', '右侧目标', '1大'])
