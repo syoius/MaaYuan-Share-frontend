@@ -1,4 +1,4 @@
-import { type CellObject, read, utils } from "xlsx";
+import { type CellObject, type WorkSheet, read, utils } from "xlsx";
 
 import {
   AutoFightConfig,
@@ -6,7 +6,7 @@ import {
   defaultAutoFightConfig,
   fightActionTemplates,
   operationMap,
-} from "./config.ts";
+} from "./config";
 
 const COLUMNS = ["1", "2", "3", "4", "5"] as const;
 
@@ -252,54 +252,159 @@ const pickCellColor = (cell: CellObject, config: AutoFightConfig): string => {
   return "";
 };
 
-const readSheetRows = (
-  arrayBuffer: ArrayBuffer,
-  config: AutoFightConfig,
-  sheetIndex = 0,
-): string[][] => {
+export class XlsxLayoutError extends Error {
+  constructor(
+    readonly row: number,
+    readonly reason: "round_sequence" | "missing_round" | "invalid_merge" | "empty_round",
+  ) {
+    super(`Excel row ${row}: ${reason}`);
+  }
+}
+
+const readSheet = (arrayBuffer: ArrayBuffer, sheetIndex = 0) => {
   const workbook = read(arrayBuffer, { type: "array", cellStyles: true });
   const sheetName = workbook.SheetNames[sheetIndex];
-  if (!sheetName) {
-    throw new Error("xlsx_no_sheet");
-  }
-  const sheet = workbook.Sheets[sheetName];
-  const rangeRef = sheet["!ref"];
-  if (!rangeRef) {
-    throw new Error("xlsx_empty");
-  }
-  const range = utils.decode_range(rangeRef);
-  const rows: string[][] = [];
+  const sheet = sheetName ? workbook.Sheets[sheetName] : undefined;
+  const range = sheet?.["!ref"];
+  return sheet && range ? { sheet, range: utils.decode_range(range) } : undefined;
+};
 
-  for (let r = range.s.r; r <= range.e.r; r += 1) {
-    if (config.useHeader && r === range.s.r) {
+const readCell = (sheet: WorkSheet, r: number, c: number): CellObject | undefined =>
+  sheet[utils.encode_cell({ r, c })];
+
+const cellText = (cell?: CellObject): string => String(cell?.v ?? "").trim();
+
+const chineseRoundDigits = "零一二三四五六七八九";
+const chineseRoundPlaces: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+
+const parseChineseRoundNumber = (text: string): number | undefined => {
+  const normalized = text.replace(/[两兩]/g, "二");
+  const tokens = normalized.match(/[一二三四五六七八九][十百千]?|^十|零/g);
+  if (!tokens || tokens.join("") !== normalized) return undefined;
+
+  let number = 0;
+  let previousPlace = Infinity;
+  let hasZero = false;
+  for (const token of tokens) {
+    if (token === "零") {
+      if (!number || hasZero) return undefined;
+      hasZero = true;
       continue;
     }
-    const rowValues: string[] = [];
-    for (let c = range.s.c; c <= range.e.c; c += 1) {
-      const cellAddress = utils.encode_cell({ r, c });
-      const cell = sheet[cellAddress] as CellObject | undefined;
-      if (!cell || cell.v === undefined || cell.v === null) {
-        rowValues.push("");
-        continue;
-      }
-      const rawText = String(cell.v).trim();
-      if (!rawText) {
-        rowValues.push("");
-        continue;
-      }
-      if (config.useColor) {
-        const color = pickCellColor(cell, config);
-        rowValues.push(`${color}${rawText}`);
-      } else {
-        rowValues.push(rawText);
-      }
+
+    const digit = token === "十" ? 1 : chineseRoundDigits.indexOf(token[0]);
+    const place = token === "十" ? 10 : chineseRoundPlaces[token[1]] ?? 1;
+    // A skipped place must be written as 零 (一百零二 means 102).
+    if (place >= previousPlace || (number > 0 && (previousPlace > place * 10) !== hasZero)) {
+      return undefined;
     }
-    if (rowValues.some((value) => value !== "")) {
-      rows.push(rowValues);
+    number += digit * place;
+    previousPlace = place;
+    hasZero = false;
+  }
+  return hasZero ? undefined : number;
+};
+
+const parseRoundNumber = (text: string): number | undefined => {
+  const value = /^(?:第\s*)?(.+?)\s*回合$/.exec(text)?.[1] ?? /^回合\s*(.+)$/.exec(text)?.[1] ?? text;
+  if (!/^\d+$/.test(value)) return parseChineseRoundNumber(value);
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : undefined;
+};
+
+const ACTION_CELL_PATTERN = /^(?:\d*[↑个個Ww大↓Ss防aA普oOM圈QEC])+$/;
+
+const hasRoundColumn = ({ sheet, range }: NonNullable<ReturnType<typeof readSheet>>): boolean => {
+  const start = range.s.c;
+  let roundLabels = 0;
+  let hasActionToRight = false;
+
+  for (let r = range.s.r; r <= range.e.r; r += 1) {
+    const label = cellText(readCell(sheet, r, start));
+    const number = parseRoundNumber(label);
+    const stationActions = COLUMNS.map((_, index) =>
+      ACTION_CELL_PATTERN.test(cellText(readCell(sheet, r, start + index + 1))),
+    );
+    hasActionToRight ||= stationActions.some(Boolean);
+    if (number === undefined) continue;
+
+    roundLabels += 1;
+    // A single round can be identified by its label and station layout or its merge.
+    if (!/^\d+$/.test(label)) return true;
+    if (stationActions[COLUMNS.length - 1]) return true;
+  }
+
+  const hasRoundMerge = (sheet["!merges"] ?? []).some(
+    (merge) =>
+      merge.s.c === start &&
+      merge.e.r > merge.s.r &&
+      parseRoundNumber(cellText(readCell(sheet, merge.s.r, start))) !== undefined,
+  );
+  return hasActionToRight && (roundLabels >= 2 || hasRoundMerge);
+};
+
+const sheetLayout = (data: NonNullable<ReturnType<typeof readSheet>>, config: AutoFightConfig) => {
+  const numbered = hasRoundColumn(data);
+  return {
+    numbered,
+    firstRow: data.range.s.r + (config.useHeader && !numbered ? 1 : 0),
+    firstStation: data.range.s.c + Number(numbered),
+  };
+};
+
+type RoundActionRows = { sourceRow: number; rows: string[][] };
+
+const readRoundActionRows = (arrayBuffer: ArrayBuffer, config: AutoFightConfig, sheetIndex: number) => {
+  const data = readSheet(arrayBuffer, sheetIndex);
+  if (!data) throw new Error("xlsx_empty");
+
+  const { sheet, range } = data;
+  const { numbered, firstRow, firstStation } = sheetLayout(data, config);
+  const roundColumn = firstStation - 1;
+  const mergeEnds = new Map<number, number>();
+  if (numbered) {
+    for (const merge of sheet["!merges"] ?? []) {
+      if (merge.e.c < roundColumn || merge.s.c >= firstStation + COLUMNS.length) continue;
+      if (merge.s.c !== roundColumn || merge.e.c !== roundColumn || merge.s.r === merge.e.r) {
+        throw new XlsxLayoutError(merge.s.r + 1, "invalid_merge");
+      }
+      if (parseRoundNumber(cellText(readCell(sheet, merge.s.r, roundColumn))) === undefined) {
+        throw new XlsxLayoutError(merge.s.r + 1, "missing_round");
+      }
+      mergeEnds.set(merge.s.r, merge.e.r);
     }
   }
 
-  return rows;
+  const rounds: RoundActionRows[] = [];
+  let mergedThrough = -1;
+  for (let r = firstRow; r <= range.e.r; r += 1) {
+    const row = COLUMNS.map((_, index) => {
+      const cell = readCell(sheet, r, firstStation + index);
+      const text = cellText(cell);
+      return text && cell && config.useColor ? `${pickCellColor(cell, config)}${text}` : text;
+    });
+    const hasCells = row.some(Boolean);
+    if (!numbered) {
+      if (hasCells) rounds.push({ sourceRow: r + 1, rows: [row] });
+      continue;
+    }
+
+    if (r <= mergedThrough) {
+      if (hasCells) rounds[rounds.length - 1].rows.push(row);
+      continue;
+    }
+
+    const label = cellText(readCell(sheet, r, roundColumn));
+    if (!label && !hasCells) continue;
+    if (!label) throw new XlsxLayoutError(r + 1, "missing_round");
+    if (parseRoundNumber(label) !== rounds.length + 1) {
+      throw new XlsxLayoutError(r + 1, "round_sequence");
+    }
+    rounds.push({ sourceRow: r + 1, rows: hasCells ? [row] : [] });
+    mergedThrough = mergeEnds.get(r) ?? -1;
+  }
+
+  return { numbered, rounds };
 };
 
 export const detectXlsxColors = (
@@ -307,26 +412,17 @@ export const detectXlsxColors = (
   overrides?: Partial<AutoFightConfig>,
 ): string[] => {
   const config = normalizeConfig({ useColor: true, ...overrides });
-  const workbook = read(arrayBuffer, { type: "array", cellStyles: true });
-  const [sheetName] = workbook.SheetNames;
-  if (!sheetName) {
-    return [];
-  }
-  const sheet = workbook.Sheets[sheetName];
-  const rangeRef = sheet["!ref"];
-  if (!rangeRef) {
-    return [];
-  }
-  const range = utils.decode_range(rangeRef);
+  const data = readSheet(arrayBuffer);
+  if (!data) return [];
+  const { sheet, range } = data;
+  const { numbered, firstRow, firstStation } = sheetLayout(data, config);
   const set = new Set<string>();
 
-  for (let r = range.s.r; r <= range.e.r; r += 1) {
-    if (config.useHeader && r === range.s.r) continue;
-    for (let c = range.s.c; c <= range.e.c; c += 1) {
-      const cellAddress = utils.encode_cell({ r, c });
-      const cell = sheet[cellAddress] as CellObject | undefined;
-      if (!cell) continue;
-      const rawText = cell.v === undefined || cell.v === null ? "" : String(cell.v).trim();
+  for (let r = firstRow; r <= range.e.r; r += 1) {
+    for (let c = firstStation; c < firstStation + COLUMNS.length; c += 1) {
+      const cell = readCell(sheet, r, c);
+      const rawText = cellText(cell);
+      if (!cell || (numbered && !rawText)) continue;
       const fillHex = getCellFillRgbHex(cell);
       if (fillHex) {
         const hexNoHash = fillHex.replace("#", "");
@@ -357,24 +453,19 @@ export const detectXlsxPalette = (
   overrides?: Partial<AutoFightConfig>,
 ): DetectedColor[] => {
   const config = normalizeConfig({ useColor: true, ...overrides });
-  const workbook = read(arrayBuffer, { type: "array", cellStyles: true });
-  const [sheetName] = workbook.SheetNames;
-  if (!sheetName) return [];
-  const sheet = workbook.Sheets[sheetName];
-  const rangeRef = sheet["!ref"];
-  if (!rangeRef) return [];
-  const range = utils.decode_range(rangeRef);
+  const data = readSheet(arrayBuffer);
+  if (!data) return [];
+  const { sheet, range } = data;
+  const { numbered, firstRow, firstStation } = sheetLayout(data, config);
 
   const map = new Map<string, DetectedColor>();
   const defaultHex = getDefaultColorHex(config);
   let hasNoFillOrDefault = false;
 
-  for (let r = range.s.r; r <= range.e.r; r += 1) {
-    if (config.useHeader && r === range.s.r) continue;
-    for (let c = range.s.c; c <= range.e.c; c += 1) {
-      const cellAddress = utils.encode_cell({ r, c });
-      const cell = sheet[cellAddress] as CellObject | undefined;
-      if (!cell) continue;
+  for (let r = firstRow; r <= range.e.r; r += 1) {
+    for (let c = firstStation; c < firstStation + COLUMNS.length; c += 1) {
+      const cell = readCell(sheet, r, c);
+      if (!cell || (numbered && !cellText(cell))) continue;
       const rawFillHex = getCellFillRgbHex(cell);
       if (!rawFillHex) {
         hasNoFillOrDefault = true;
@@ -456,7 +547,7 @@ const preprocessRow = (row: string[], config: AutoFightConfig): string[] => {
       return { prefix: "", rest: cell };
     }
     let i = 0;
-    while (i < cell.length && (!actionMap[cell[i]] || isDirtyPrefix(cell[i]))) {
+    while (i < cell.length && !/\d/.test(cell[i]) && (!actionMap[cell[i]] || isDirtyPrefix(cell[i]))) {
       if (isDirtyPrefix(cell[i]) && i + 1 >= cell.length) break;
       i++;
     }
@@ -739,8 +830,14 @@ export const convertXlsxToAutoFightJson = (
   overrides?: ConvertProbeOptions,
 ) => {
   const config = normalizeConfig(overrides);
-  const rows = readSheetRows(arrayBuffer, config, overrides?.__sheetIndex ?? 0);
-  if (!rows.length) {
+  const { numbered, rounds } = readRoundActionRows(arrayBuffer, config, overrides?.__sheetIndex ?? 0);
+  const actionRounds = rounds.flatMap(({ sourceRow, rows }) => {
+    const actions = rows.flatMap((row) => Object.values(parseActionsForRow(row, config)));
+    if (actions.length) return [actions];
+    if (numbered) throw new XlsxLayoutError(sourceRow, "empty_round");
+    return [];
+  });
+  if (!actionRounds.length) {
     throw new Error("xlsx_no_content");
   }
 
@@ -751,7 +848,7 @@ export const convertXlsxToAutoFightJson = (
     previousColor = config.colorList[idx % config.colorList.length];
   }
 
-  rows.forEach((row, roundIdx) => {
+  actionRounds.forEach((actions, roundIdx) => {
     const round = roundIdx + 1;
     const detectionKey = `检测回合${round}`;
     graph[detectionKey] = {
@@ -762,23 +859,13 @@ export const convertXlsxToAutoFightJson = (
       post_delay: config.roundPostDelay,
     };
 
-    const actionOrder = parseActionsForRow(row, config);
-    const sortedEntries = Object.entries(actionOrder).sort(([a], [b]) => Number(a) - Number(b));
-
-    const totalActions = sortedEntries.reduce(
-      (acc, [, action]) => acc + Math.max(action.action.length - 1, 0),
-      0,
-    );
-
     let actionIndex = 0;
     let currentActionKey: string | null = null;
-    let progression = 0;
 
-    sortedEntries.forEach(([, action]) => {
+    for (const action of actions) {
       const directionsMatch = action.action.match(/^[^\d]+/);
       const directions = directionsMatch ? directionsMatch[0].split("") : [];
       directions.forEach((direction) => {
-        progression += 1;
         const mapped = operationMap[direction] ?? "未知";
         if (config.useColor && config.colorList.includes(direction)) {
           if (!previousColor) {
@@ -802,15 +889,13 @@ export const convertXlsxToAutoFightJson = (
         }
       });
 
-      actionIndex += 1;
-      progression += 1;
-
       const actionTemplate = getActionTemplate(action.action.slice(-2));
       if (!actionTemplate) {
         console.warn("未找到动作模板", action.action);
-        return;
+        continue;
       }
 
+      actionIndex += 1;
       const actionKey = `回合${round}行动${actionIndex}`;
       const rawDoc = action.action.slice(-2);
       graph[actionKey] = {
@@ -823,12 +908,10 @@ export const convertXlsxToAutoFightJson = (
       }
 
       currentActionKey = actionKey;
-
-      const isRoundLastAction = progression === totalActions && round < rows.length;
-      if (isRoundLastAction) {
-        graph[actionKey].next = ["抄作业战斗胜利", `检测回合${round + 1}`];
-      }
-    });
+    }
+    if (currentActionKey && round < actionRounds.length) {
+      graph[currentActionKey].next = ["抄作业战斗胜利", `检测回合${round + 1}`];
+    }
   });
 
   addRestartInfo(graph, config);

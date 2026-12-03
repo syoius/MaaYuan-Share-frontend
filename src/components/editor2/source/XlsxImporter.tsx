@@ -2,6 +2,7 @@ import { Button, Dialog, DialogBody, MenuItem } from "@blueprintjs/core";
 
 import {
   type DetectedColor,
+  XlsxLayoutError,
   convertXlsxToAutoFightJson,
   detectXlsxPalette,
 } from "features/auto-fight-gen/convert";
@@ -31,7 +32,7 @@ const setGuideSkipped = () => {
 };
 
 export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onImport }) => {
-  const t = useTranslation();
+  const messages = useTranslation().components.editor.source.XlsxImporter;
   const inputRef = useRef<HTMLInputElement>(null);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isMappingOpen, setIsMappingOpen] = useState(false);
@@ -39,6 +40,16 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
   const [pendingFileName, setPendingFileName] = useState<string>("");
   const [palette, setPalette] = useState<DetectedColor[]>([]);
   const [colorOrder, setColorOrder] = useState<string[]>([]);
+
+  const reportImportFailure = (error: unknown) => {
+    console.warn("Failed to convert xlsx into JSON", error);
+    AppToaster.show({
+      message: error instanceof XlsxLayoutError
+        ? messages.invalid_row({ row: error.row, reason: messages[error.reason] })
+        : messages.import_failed,
+      intent: "danger",
+    });
+  };
 
   const handleUpload: ChangeEventHandler<HTMLInputElement> = async (event) => {
     const file = event.target.files?.[0];
@@ -77,15 +88,11 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
       const jsonWithTitle = updateOperationDocTitle(json, file.name);
       onImport(jsonWithTitle);
       AppToaster.show({
-        message: t.components.editor.source.XlsxImporter.import_success,
+        message: messages.import_success,
         intent: "success",
       });
     } catch (error) {
-      console.warn("Failed to convert xlsx into JSON", error);
-      AppToaster.show({
-        message: t.components.editor.source.XlsxImporter.import_failed,
-        intent: "danger",
-      });
+      reportImportFailure(error);
     } finally {
       if (inputRef.current) {
         inputRef.current.value = "";
@@ -121,15 +128,11 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
       const jsonWithTitle = updateOperationDocTitle(json, pendingFileName);
       onImport(jsonWithTitle);
       AppToaster.show({
-        message: t.components.editor.source.XlsxImporter.import_success,
+        message: messages.import_success,
         intent: "success",
       });
     } catch (error) {
-      console.warn("Failed to convert with color mapping", error);
-      AppToaster.show({
-        message: t.components.editor.source.XlsxImporter.import_failed,
-        intent: "danger",
-      });
+      reportImportFailure(error);
     } finally {
       setIsMappingOpen(false);
       setPendingBuffer(null);
@@ -161,7 +164,7 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
         }}
         text={
           <>
-            {t.components.editor.source.XlsxImporter.import_xlsx}
+            {messages.import_xlsx}
             <input
               className="hidden"
               type="file"
