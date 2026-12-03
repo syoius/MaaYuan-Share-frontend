@@ -13,19 +13,19 @@ import { useTranslation } from "../../../i18n/i18n";
 import { AppToaster } from "../../Toaster";
 import { updateOperationDocTitle } from "./updateDocTitle";
 
-const GUIDE_SKIPPED_KEY = "import.guide.skipped";
+const GUIDE_ACKNOWLEDGED_REVISION_KEY = "import.guide.acknowledgedRevision";
 
-const isGuideSkipped = (): boolean => {
+const isGuideAcknowledged = (revision: string): boolean => {
   try {
-    return localStorage.getItem(GUIDE_SKIPPED_KEY) === "1";
+    return localStorage.getItem(GUIDE_ACKNOWLEDGED_REVISION_KEY) === revision;
   } catch {
     return false;
   }
 };
 
-const setGuideSkipped = () => {
+const acknowledgeGuide = (revision: string) => {
   try {
-    localStorage.setItem(GUIDE_SKIPPED_KEY, "1");
+    localStorage.setItem(GUIDE_ACKNOWLEDGED_REVISION_KEY, revision);
   } catch {
     // localStorage may be unavailable in private browsing mode.
   }
@@ -33,6 +33,7 @@ const setGuideSkipped = () => {
 
 export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onImport }) => {
   const messages = useTranslation().components.editor.source.XlsxImporter;
+  const guideRevision = messages.newUserGuide.revision;
   const inputRef = useRef<HTMLInputElement>(null);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isMappingOpen, setIsMappingOpen] = useState(false);
@@ -156,7 +157,7 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
         icon="th"
         shouldDismissPopover={false}
         onClick={() => {
-          if (isGuideSkipped()) {
+          if (isGuideAcknowledged(guideRevision)) {
             inputRef.current?.click();
             return;
           }
@@ -180,7 +181,7 @@ export const XlsxImporter: FC<{ onImport: (content: string) => void }> = ({ onIm
         isOpen={isGuideOpen}
         onClose={() => setIsGuideOpen(false)}
         onAcknowledge={() => {
-          setGuideSkipped();
+          acknowledgeGuide(guideRevision);
           setIsGuideOpen(false);
           inputRef.current?.click();
         }}
