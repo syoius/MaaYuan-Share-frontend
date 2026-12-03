@@ -115,6 +115,9 @@ export const NewUserGuide: FC<NewUserGuideProps> = ({
               </p>
             </div>
           </div>
+          <p className="mb-0 mt-1 text-[11px] leading-4 text-slate-500/50 dark:text-slate-400/80">
+            {guide.layout.round_column_import_note}
+          </p>
         </section>
 
         <Divider className="my-4" />
