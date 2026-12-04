@@ -3748,6 +3748,10 @@
           "cn": "类表格视图",
           "zh_tw": "類表格視圖"
         },
+        "action_slot_extra_delay": {
+          "cn": "额外延时",
+          "zh_tw": "額外延時"
+        },
         "action_table_slot_placeholder": {
           "cn": "密探 {{slot}}",
           "zh_tw": "密探 {{slot}}"

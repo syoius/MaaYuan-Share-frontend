@@ -2,6 +2,7 @@ import {
   Button,
   ButtonGroup,
   Card,
+  Collapse,
   NonIdealState,
   Tag,
 } from '@blueprintjs/core'
@@ -41,6 +42,7 @@ import {
 interface ActionSequenceViewerProps {
   operation: Operation
   shareImage?: ReactNode
+  isOpen?: boolean
 }
 
 type EditorAction = import('../editor2/editor-state').EditorAction
@@ -74,7 +76,30 @@ const BASIC_ACTION_SUMMARY_MAP: Record<BasicActionSymbol, string> = {
 export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
   operation,
   shareImage,
+  isOpen = true,
 }) => {
+  const simingActions = operation.parsedContent.simingActions
+  const hasDelaySummary = Boolean(simingActions?.[SIMING_CUSTOM_DELAY_NODE])
+
+  return (
+    <>
+      <Collapse isOpen={isOpen}>
+        <ActionSequenceContent
+          operation={operation}
+          shareImage={shareImage}
+          hasDelaySummary={hasDelaySummary}
+        />
+      </Collapse>
+      {simingActions && hasDelaySummary && <SimingDelaySummary actions={simingActions} />}
+    </>
+  )
+}
+
+const ActionSequenceContent: FC<{
+  operation: Operation
+  shareImage?: ReactNode
+  hasDelaySummary: boolean
+}> = ({ operation, shareImage, hasDelaySummary }) => {
   const t = useTranslation()
   const language = useAtomValue(languageAtom)
   // 移动端默认用 flow 卡片视图，避免类表格视图首屏即横向滚动（audit t3 #2）
@@ -353,7 +378,7 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
   }
 
   return (
-    <div className="mt-2 flex flex-col pb-8 space-y-4">
+    <div className={`mt-2 flex flex-col space-y-4 ${hasDelaySummary ? '' : 'pb-8'}`}>
       <div className="flex flex-col gap-3">
         <div className="flex justify-end">
           <ButtonGroup minimal>
@@ -386,9 +411,6 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
         : viewMode === 'table'
           ? renderTableView()
           : rounds.map((round) => renderFlowRound(round))}
-      {viewMode !== 'share' && operation.parsedContent.simingActions && (
-        <SimingDelaySummary actions={operation.parsedContent.simingActions} />
-      )}
     </div>
   )
 }
@@ -414,34 +436,40 @@ function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap
   )
 
   return (
-    <section className="space-y-3">
-      <h4 className="text-sm font-semibold">{labels.siming_settings}</h4>
-      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        {([...SIMING_SLOT_DELAY_ACTIONS, 'roundStart'] as const).map((action) => (
-          <div key={action} className="flex items-baseline gap-2 whitespace-nowrap">
-            <dt className="text-gray-600 dark:text-gray-300">{actionLabels[action]}</dt>
-            <dd>{delays[action] / 1000} s</dd>
-          </div>
-        ))}
-      </dl>
-      {Object.keys(roundStartOverrides).length > 0 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
-          {Object.entries(roundStartOverrides).map(([round, delay]) => (
-            <li key={round}>
-              {t.components.viewer.OperationViewer.round_title({ round: Number(round) })} {labels.siming_delay_round_start} {delay / 1000} s
-            </li>
+    <section className="mt-4 space-y-2 pb-8 text-sm text-[#838d9c] dark:text-[#7e8da3]">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h4 className="w-16 shrink-0 text-sm font-normal text-slate-500 dark:text-slate-400">
+          {labels.siming_settings}
+        </h4>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1">
+          {([...SIMING_SLOT_DELAY_ACTIONS, 'roundStart'] as const).map((action) => (
+            <div key={action} className="flex items-baseline gap-2 whitespace-nowrap">
+              <dt>{actionLabels[action]}</dt>
+              <dd>{delays[action] / 1000} s</dd>
+            </div>
           ))}
-        </ul>
-      )}
+        </dl>
+        {Object.keys(roundStartOverrides).length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {Object.entries(roundStartOverrides).map(([round, delay]) => (
+              <li key={round}>
+                {t.components.viewer.OperationViewer.round_title({ round: Number(round) })} {labels.siming_delay_round_start} {delay / 1000} s
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {slotsWithDelays.length > 0 && (
-        <div className="border-t border-gray-200 pt-3 text-sm dark:border-gray-600">
-          <h5 className="mb-2 text-sm font-medium">{labels.siming_slot_extra_delay}</h5>
-          <ul className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h5 className="w-16 shrink-0 text-sm font-normal">
+            {t.components.viewer.OperationViewer.action_slot_extra_delay}
+          </h5>
+          <ul className="flex flex-col divide-y divide-slate-200 dark:divide-slate-700 sm:flex-row sm:flex-wrap sm:gap-y-1 sm:divide-x sm:divide-y-0">
             {slotsWithDelays.map((slot) => {
               const rule = slotDelays[slot]
               return (
-                <li key={slot} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md bg-slate-500/10 px-2 py-1">
-                  <span className="font-medium">{slot}{labels.siming_delay_slot}</span>
+                <li key={slot} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-0.5 sm:px-3 sm:first:pl-0">
+                  <span>{slot}{labels.siming_delay_slot}</span>
                   {SIMING_SLOT_DELAY_ACTIONS.map((action) => {
                     const delay = rule?.[action]
                     return delay ? (
@@ -450,7 +478,7 @@ function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap
                       </span>
                     ) : null
                   })}
-                  <span className="break-all text-xs text-gray-600 dark:text-gray-300">
+                  <span className="break-all text-xs">
                     {rule?.rounds ? `${labels.siming_delay_rounds} ${rule.rounds}` : labels.siming_delay_all_rounds}
                   </span>
                 </li>

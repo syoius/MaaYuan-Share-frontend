@@ -1130,16 +1130,15 @@ function OperationViewerInnerDetails({ operation }: { operation: Operation }) {
           )}
         />
       </H4>
-      <Collapse isOpen={showActions}>
-        <ActionSequenceViewer
-          operation={operation}
-          shareImage={
-            actionShareImageUrl ? (
-              <AuthorOperationShareImage kind="actions" />
-            ) : undefined
-          }
-        />
-      </Collapse>
+      <ActionSequenceViewer
+        isOpen={showActions}
+        operation={operation}
+        shareImage={
+          actionShareImageUrl ? (
+            <AuthorOperationShareImage kind="actions" />
+          ) : undefined
+        }
+      />
     </div>
   )
 }

@@ -33,6 +33,7 @@ vi.mock('../../i18n/i18n', async (importOriginal) => {
               `${slot}号位`,
             action_view_mode_flow: '动作链视图',
             action_view_mode_table: '类表格视图',
+            action_slot_extra_delay: cn.components.viewer.OperationViewer.action_slot_extra_delay,
             no_actions: '没有动作',
             no_actions_defined: '未定义动作',
             round_action_count: ({ count }: { count: number }) =>
@@ -130,7 +131,7 @@ describe('action sequence viewer share image mode', () => {
     expect(container.textContent).not.toContain('司命设置')
   })
 
-  it('shows saved SiMing delays after the action list in both views', async () => {
+  it('keeps saved SiMing delays visible when collapsed and below the expanded action list', async () => {
     const operation = createOperation()
     operation.parsedContent.actions = undefined
     operation.parsedContent.simingActions = {
@@ -146,17 +147,27 @@ describe('action sequence viewer share image mode', () => {
       检测回合1: { postDelay: 1500 },
       回合1行动1: { textDoc: '2普', postDelay: 2300 },
     }
-    await act(async () => root.render(createElement(ActionSequenceViewer, { operation })))
+    await act(async () =>
+      root.render(createElement(ActionSequenceViewer, { operation, isOpen: false })),
+    )
+    expect(container.querySelector('table')).toBeNull()
+    const summary = container.querySelector('h4')!
+    expect(summary.textContent).toBe('司命设置')
+
+    await act(async () =>
+      root.render(createElement(ActionSequenceViewer, { operation, isOpen: true })),
+    )
 
     const viewButton = (label: string) => Array.from(container.querySelectorAll('button'))
       .find((button) => button.textContent === label)
     await act(async () => viewButton('类表格视图')?.click())
 
     const table = container.querySelector('table')!
-    const summary = container.querySelector('h4')!
-    expect(summary.textContent).toBe('司命设置')
+    expect(container.querySelector('h4')).toBe(summary)
     expect(table.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const settings = summary.parentElement!.textContent
+    const settings = summary.closest('section')!.textContent
+    expect(summary.parentElement?.querySelector('dl')).not.toBeNull()
+    expect(summary.closest('section')?.querySelector('h5')?.textContent).toBe('额外延时')
     expect(settings).toContain('普攻2.3 s')
     expect(settings).toContain('大招5 s')
     expect(settings).toContain('下拉2 s')
