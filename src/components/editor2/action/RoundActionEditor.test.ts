@@ -380,6 +380,48 @@ it("inserts successive actions from the existing controls after the chosen actio
   }
 });
 
+it("inserts successive actions before the anchor in click order and can switch back to after", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createStore();
+  store.set(editorAtoms.actions, roundActionsToEditorActions({ "1": [["1大"], ["2下"]] }));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const click = async (button: HTMLButtonElement) => act(async () => button.click());
+  const roundTokens = () =>
+    editorActionsToRoundActions(store.get(editorAtoms.actions))["1"].map(([token]) => token);
+
+  try {
+    await act(async () =>
+      root.render(createElement(Provider, { store }, createElement(ActionEditor))),
+    );
+    await click(host.querySelector<HTMLButtonElement>('button[aria-label^="编辑动作："]')!);
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="在此动作后插入"]')!);
+
+    const controls = host.querySelector("#round-action-controls-1")!;
+    const status = () => controls.querySelector('[role="status"]')?.textContent;
+    const clickControl = (label: string) =>
+      click(Array.from(controls.querySelectorAll("button")).find((button) => button.textContent === label)!);
+
+    await clickControl("后");
+    expect(status()).toBe("在第 1 个动作前插入");
+    await clickControl("A");
+    await clickControl("＋额外");
+    expect(roundTokens()).toEqual(["1普", "额外:等待:1000", "1大", "2下"]);
+    expect(status()).toBe("在第 3 个动作前插入");
+
+    await clickControl("前");
+    expect(status()).toBe("在第 3 个动作后插入");
+    await clickControl("＋重开");
+    expect(roundTokens()).toEqual(["1普", "额外:等待:1000", "1大", "重开:全灭", "2下"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([true, false])("warns only for explicitly selected targets (%s) and preserves each action", async (explicit) => {
   const host = document.createElement("div");
   document.body.append(host);

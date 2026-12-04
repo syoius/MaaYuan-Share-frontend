@@ -56,6 +56,7 @@ interface InsertionPoint {
   roundKey: string;
   index: number;
   token: string;
+  position: "before" | "after";
 }
 
 interface RoundFormState {
@@ -79,6 +80,8 @@ interface RoundFormState {
 }
 
 const SLOT_OPTIONS = [...SLOT_KEYS];
+const ROUND_ACTION_BUTTON_CLASS =
+  "!inline-grid h-6 w-7 shrink-0 !place-items-center !p-0 !text-center [&_.bp4-button-text]:!m-0 [&_.bp4-button-text]:!leading-none";
 const BASIC_ACTION_OPTIONS = [
   { value: "普", label: "A", menuLabel: "普攻 A" },
   { value: "大", label: "↑", menuLabel: "大招 ↑" },
@@ -339,7 +342,7 @@ interface RoundChipProps {
   variant: ChipVariant;
   onReplaceToken?: (token: string) => void;
   onStartInsertion?: () => void;
-  insertingAfter?: boolean;
+  isInsertionAnchor?: boolean;
   onRemove?: () => void;
   draggableAttributes?: DraggableAttributes;
   draggableListeners?: SyntheticListenerMap;
@@ -360,7 +363,7 @@ const RoundChip: FC<RoundChipProps> = ({
   variant,
   onReplaceToken,
   onStartInsertion,
-  insertingAfter,
+  isInsertionAnchor,
   onRemove,
   draggableAttributes,
   draggableListeners,
@@ -392,7 +395,7 @@ const RoundChip: FC<RoundChipProps> = ({
         onRemove && "pr-1.5",
         hasQuickControls && "md:!gap-0.5 md:!pr-1.5",
         isTargetSwitch && "max-md:!p-0",
-        insertingAfter && "ring-2 ring-blue-500 ring-offset-1",
+        isInsertionAnchor && "ring-2 ring-blue-500 ring-offset-1",
         className,
       )}
       data-variant={variant}
@@ -1010,7 +1013,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   );
 
   const startInsertion = (roundKey: string, index: number, token: string) => {
-    setInsertionPoint({ roundKey, index, token });
+    setInsertionPoint({ roundKey, index, token, position: "after" });
     document.getElementById(`round-action-controls-${roundKey}`)?.scrollIntoView?.({
       behavior: "smooth",
       block: "center",
@@ -1020,7 +1023,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
   const handleAddToken = useCallback(
     (roundKey: string, token: string) => {
       const insertion = activeInsertion?.roundKey === roundKey ? activeInsertion : null;
-      const insertIndex = insertion ? insertion.index + 1 : (roundActions[roundKey]?.length ?? 0);
+      const insertOffset = insertion?.position === "before" ? 0 : 1;
+      const insertIndex = insertion ? insertion.index + insertOffset : (roundActions[roundKey]?.length ?? 0);
       const followingEntries = isRecorderTargetSwitchToken(token)
         ? roundKeys.flatMap((key) =>
             Number(key) < Number(roundKey) ? [] : roundActions[key].slice(key === roundKey ? insertIndex : 0),
@@ -1031,7 +1035,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         if (insertion && round[insertion.index]?.[0] !== insertion.token) {
           return current;
         }
-        const index = insertion ? insertion.index + 1 : round.length;
+        const index = insertion ? insertIndex : round.length;
         const nextRound = [...round];
         nextRound.splice(index, 0, [token]);
         return { ...current, [roundKey]: nextRound };
@@ -1051,7 +1055,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         );
       }
       if (insertion) {
-        setInsertionPoint({ roundKey, index: insertIndex, token });
+        setInsertionPoint(
+          insertion.position === "before"
+            ? { ...insertion, index: insertIndex + 1 }
+            : { ...insertion, index: insertIndex, token },
+        );
       }
     },
     [activeInsertion, applyRoundActions, roundActions, roundKeys],
@@ -1452,10 +1460,28 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     <div id={`round-action-controls-${roundKey}`} className="flex flex-wrap items-stretch gap-4">
       {activeInsertion?.roundKey === roundKey && (
         <div className="flex basis-full items-center gap-2">
-          <span role="status" className="text-sm font-medium">
-            在第 {activeInsertion.index + 1} 个动作后插入
+          <span role="status" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-sm font-normal leading-none">
+            <span>在第 {activeInsertion.index + 1} 个动作</span>
+            <button
+              type="button"
+              className="inline-grid h-6 w-6 shrink-0 place-items-center rounded border border-zinc-300/60 bg-zinc-100/50 p-0 text-center text-sm font-normal leading-none text-zinc-700 hover:bg-zinc-200/60 dark:border-zinc-600/60 dark:bg-zinc-800/50 dark:text-zinc-200 dark:hover:bg-zinc-700/60"
+              aria-label={activeInsertion.position === "after" ? "切换为在动作前插入" : "切换为在动作后插入"}
+              onClick={() => setInsertionPoint((point) => point && {
+                ...point,
+                position: point.position === "after" ? "before" : "after",
+              })}
+            >
+              {activeInsertion.position === "after" ? "后" : "前"}
+            </button>
+            <span>插入</span>
           </span>
-          <Button type="button" small minimal onClick={() => setInsertionPoint(null)}>
+          <Button
+            type="button"
+            small
+            minimal
+            className="shrink-0 whitespace-nowrap !font-bold"
+            onClick={() => setInsertionPoint(null)}
+          >
             结束插入
           </Button>
         </div>
@@ -1469,6 +1495,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                 type="button"
                 small
                 outlined
+                className={ROUND_ACTION_BUTTON_CLASS}
                 aria-label="切换至左侧目标"
                 title="切换至左侧目标"
                 onClick={() => handleAddToken(roundKey, "额外:左侧目标")}
@@ -1479,6 +1506,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                 type="button"
                 small
                 outlined
+                className={ROUND_ACTION_BUTTON_CLASS}
                 aria-label="切换至右侧目标"
                 title="切换至右侧目标"
                 onClick={() => handleAddToken(roundKey, "额外:右侧目标")}
@@ -1493,6 +1521,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           <div className="flex grow items-center gap-1.5 sm:gap-2">
             <HTMLSelect
               aria-label="基础动作号位"
+              className="[&_select]:!px-6 [&_select]:!text-center"
               value={form.slot}
               onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
             >
@@ -1511,6 +1540,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                     small
                     outlined={!isActive}
                     intent={isActive ? "primary" : undefined}
+                    className={ROUND_ACTION_BUTTON_CLASS}
                     onClick={() => handleAddBasicAction(roundKey, option.value)}
                   >
                     {option.label}
@@ -1751,7 +1781,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                         onStartInsertion={() =>
                                           startInsertion(roundKey, index, entry[0])
                                         }
-                                        insertingAfter={
+                                        isInsertionAnchor={
                                           activeInsertion?.roundKey === roundKey &&
                                           activeInsertion.index === index
                                         }
@@ -1881,7 +1911,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                               onStartInsertion={() =>
                                                 startInsertion(roundKey, entry.index, entry.token)
                                               }
-                                              insertingAfter={
+                                              isInsertionAnchor={
                                                 activeInsertion?.roundKey === roundKey &&
                                                 activeInsertion.index === entry.index
                                               }
@@ -1937,7 +1967,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                       onStartInsertion={() =>
                                         startInsertion(roundKey, entry.index, entry.token)
                                       }
-                                      insertingAfter={
+                                      isInsertionAnchor={
                                         activeInsertion?.roundKey === roundKey &&
                                         activeInsertion.index === entry.index
                                       }
