@@ -2,7 +2,7 @@ import { Button, Icon, Navbar, Tag } from '@blueprintjs/core'
 
 import clsx from 'clsx'
 import { useLinks } from 'hooks/useLinks'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, matchPath, useLocation } from 'react-router-dom'
 import { FCC } from 'types'
 
 import { AccountManager } from 'components/AccountManager'
@@ -18,6 +18,7 @@ export const AppLayout: FCC = ({ children }) => {
   const { NAV_LINKS } = useLinks()
   const location = useLocation()
   const isHomePage = location.pathname === '/'
+  const isEditorPage = matchPath('/editor/*', location.pathname) !== null
 
   return (
     <div className="flex flex-col h-full w-full bg-zinc-50 dark:bg-[#2f343c]">
@@ -108,7 +109,7 @@ export const AppLayout: FCC = ({ children }) => {
         {children}
       </div>
 
-      <BackToTop />
+      <BackToTop raised={isEditorPage} />
     </div>
   )
 }

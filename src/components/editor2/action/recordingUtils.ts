@@ -86,6 +86,7 @@ const BASE_ACTION_LABELS: Record<string, string> = {
 }
 
 const RECORDER_TARGET_METADATA_PREFIX = '目标位:'
+const RECORDER_EXPLICIT_TARGET_METADATA_PREFIX = '指定目标位:'
 const RECORDER_DEAD_TARGET_METADATA_PREFIX = '敌人死亡:'
 const RECORDER_DEAD_TARGET_FALLBACK_METADATA_PREFIX = '敌人死亡后主位:'
 const RECORDER_SPAWNED_TARGET_METADATA_PREFIX = '敌人出现:'
@@ -98,18 +99,22 @@ export interface RecorderDeadTargetFallback {
 
 export function serializeRecorderTargetMetadata(
   targetIndex?: number,
+  explicit = false,
 ): string | undefined {
   return targetIndex === undefined
     ? undefined
-    : `${RECORDER_TARGET_METADATA_PREFIX}${targetIndex}`
+    : `${explicit ? RECORDER_EXPLICIT_TARGET_METADATA_PREFIX : RECORDER_TARGET_METADATA_PREFIX}${targetIndex}`
 }
 
 export function parseRecorderTargetMetadata(
   value?: string,
 ): number | undefined {
-  const match = value?.trim().match(/^目标位:([1-5])$/)
+  const match = value?.trim().match(/^(?:指定)?目标位:([1-5])$/)
   return match ? Number(match[1]) : undefined
 }
+
+export const isRecorderExplicitTargetMetadata = (value?: string): boolean =>
+  /^指定目标位:[1-5]$/.test(value?.trim() ?? '')
 
 export function isRecorderAutomaticTargetSwitchMetadata(
   value?: string,
@@ -239,10 +244,11 @@ export function appendRecorderToken(
   round: number,
   token: string,
   targetIndex?: number,
+  explicit = false,
 ): RoundActionsInput {
   const key = String(round)
   const result = ensureRecorderRound(cloneRoundActions(input), round)
-  const targetMetadata = serializeRecorderTargetMetadata(targetIndex)
+  const targetMetadata = serializeRecorderTargetMetadata(targetIndex, explicit)
   result[key].push(
     targetMetadata === undefined ? [token] : [token, targetMetadata],
   )
@@ -254,6 +260,7 @@ export function setRecorderTokenTarget(
   round: number,
   index: number,
   targetIndex?: number,
+  explicit = false,
 ): RoundActionsInput {
   const result = cloneRoundActions(input)
   const key = String(round)
@@ -263,7 +270,7 @@ export function setRecorderTokenTarget(
     return result
   }
 
-  const targetMetadata = serializeRecorderTargetMetadata(targetIndex)
+  const targetMetadata = serializeRecorderTargetMetadata(targetIndex, explicit)
   result[key] = actions.map((action, actionIndex) =>
     actionIndex === index
       ? targetMetadata === undefined

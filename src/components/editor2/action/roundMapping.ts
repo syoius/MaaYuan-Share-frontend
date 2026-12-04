@@ -6,11 +6,13 @@ import {
   getRecorderSpawnedTargetIndices,
   getRecorderDeadTargetIndices,
   isRecorderAutomaticTargetSwitchMetadata,
+  isRecorderExplicitTargetMetadata,
   parseRecorderDeadTargetFallbackMetadata,
   parseRecorderSpawnedTargetMetadata,
   parseRecorderDeadTargetMetadata,
   parseRecorderTargetMetadata,
   serializeRecorderDeadTargetFallbackMetadata,
+  serializeRecorderTargetMetadata,
 } from "./recordingUtils";
 import type { RecorderDeadTargetFallback } from "./recordingUtils";
 
@@ -25,6 +27,7 @@ export interface ParsedRoundAction {
   slot?: number;
   payload?: number | string;
   targetIndex?: number;
+  targetExplicit?: boolean;
   deadTargetIndices?: number[];
   deadTargetFallbacks?: RecorderDeadTargetFallback[];
   spawnedTargetIndices?: number[];
@@ -78,6 +81,7 @@ const DEFAULT_SLOT_CONFIG: Record<number, SlotConfig> = {
 const CAMERA_SHIFT = 1;
 const LVBU_POST_DELAY = 3000;
 const SP_POST_DELAY = 5000;
+const EMPTY_ROUND_DOC = /^第(\d+)回合·空回合$/;
 
 /**
  * 将回合动作 JSON 解析为标准化结构。
@@ -110,6 +114,7 @@ export function parseRoundActions(input: RoundActionsInput): ParsedRoundAction[]
           targetIndex: metadata
             .map((value) => parseRecorderTargetMetadata(value))
             .find((value) => value !== undefined),
+          targetExplicit: metadata.some(isRecorderExplicitTargetMetadata),
           deadTargetIndices,
           deadTargetFallbacks,
           spawnedTargetIndices,
@@ -129,10 +134,17 @@ export function roundActionsToEditorActions(
   input: RoundActionsInput,
   options?: MappingOptions,
 ): EditorAction[] {
-  const parsed = parseRoundActions(input);
-  return parsed.map((item) =>
-    appendRecorderMetadataToAction(mapParsedAction(item, options), item),
-  );
+  return Object.entries(input)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .flatMap(([round, entries]) => {
+      if (Array.isArray(entries) && entries.length === 0) {
+        // Preserve the round in the editor's flat action list without exporting a battle action.
+        return [createAction({ type: CopilotDocV1.Type.Output, doc: `第${round}回合·空回合` })];
+      }
+      return parseRoundActions({ [round]: entries }).map((item) =>
+        appendRecorderMetadataToAction(mapParsedAction(item, options), item),
+      );
+    });
 }
 
 function appendRecorderMetadataToAction(
@@ -153,7 +165,10 @@ function appendRecorderMetadataToAction(
     ...action,
     ...(parsed.targetIndex === undefined
       ? {}
-      : { recorderTargetIndex: parsed.targetIndex }),
+      : {
+          recorderTargetIndex: parsed.targetIndex,
+          ...(parsed.targetExplicit ? { recorderTargetExplicit: true } : {}),
+        }),
     ...(parsed.automaticTargetSwitch
       ? { recorderAutomaticTargetSwitch: true }
       : {}),
@@ -480,10 +495,19 @@ export function editorActionsToRoundActions(actions: EditorAction[]): RoundActio
   let fallbackRound = 1;
 
   actions.forEach((action) => {
+    const emptyRound = action.type === CopilotDocV1.Type.Output
+      ? action.doc?.match(EMPTY_ROUND_DOC)?.[1]
+      : undefined;
+    if (emptyRound) {
+      result[emptyRound] ??= [];
+      fallbackRound = Number(emptyRound);
+      return;
+    }
     const legacyMeta = extractMetadataFromDoc(action.doc);
     const meta = {
       ...legacyMeta,
       targetIndex: action.recorderTargetIndex ?? legacyMeta.targetIndex,
+      targetExplicit: action.recorderTargetExplicit ?? legacyMeta.targetExplicit,
       deadTargetIndices:
         action.recorderDeadTargetIndices ?? legacyMeta.deadTargetIndices ?? [],
       deadTargetFallbacks:
@@ -505,8 +529,9 @@ export function editorActionsToRoundActions(actions: EditorAction[]): RoundActio
       result[roundKey] = [];
     }
     const entry = [token];
-    if (meta.targetIndex !== undefined) {
-      entry.push(`目标位:${meta.targetIndex}`);
+    const target = serializeRecorderTargetMetadata(meta.targetIndex, meta.targetExplicit);
+    if (target !== undefined) {
+      entry.push(target);
     }
     if (meta.automaticTargetSwitch) {
       entry.push("自动切换");
@@ -566,6 +591,7 @@ function extractMetadataFromDoc(doc?: string) {
     targetIndex: bracketValues
       .map((value) => parseRecorderTargetMetadata(value))
       .find((value) => value !== undefined),
+    targetExplicit: bracketValues.some(isRecorderExplicitTargetMetadata),
     deadTargetIndices: bracketValues
       .map((value) => parseRecorderDeadTargetMetadata(value))
       .filter((value): value is number => value !== undefined),

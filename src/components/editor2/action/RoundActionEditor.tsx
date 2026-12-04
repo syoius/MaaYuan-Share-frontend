@@ -1,5 +1,6 @@
 import type { IconName } from "@blueprintjs/core";
-import { Button, Card, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLSelect, Icon, InputGroup, Menu, MenuItem } from "@blueprintjs/core";
+import { Popover2 } from "@blueprintjs/popover2";
 import {
   DndContext,
   DragEndEvent,
@@ -14,7 +15,7 @@ import { SortableContext, arrayMove } from "@dnd-kit/sortable";
 import clsx from "clsx";
 import { useAtomValue } from "jotai";
 import isEqual from "lodash-es/isEqual";
-import { FC, useCallback, useEffect, useMemo, useState } from "react";
+import { FC, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppToaster } from "../../Toaster";
 import { Droppable, Sortable } from "../../dnd";
@@ -33,10 +34,17 @@ import {
   syncRecorderMetaFromRoundActions,
   type RecorderMetaPatch,
 } from "./recorderMeta";
+import {
+  isRecorderAttackToken,
+  isRecorderExplicitTargetMetadata,
+  isRecorderTargetSwitchToken,
+} from "./recordingUtils";
 import type { BasicActionSymbol, ChipVariant } from "./tokenUtils";
 import {
   SLOT_KEYS,
   groupTokensBySlotWithExtraAttribution,
+  parseBasicActionToken,
+  parseSlotRestartToken,
   resolveChipVariant,
 } from "./tokenUtils";
 
@@ -44,10 +52,17 @@ interface ActionEditorProps {
   className?: string;
 }
 
+interface InsertionPoint {
+  roundKey: string;
+  index: number;
+  token: string;
+  position: "before" | "after";
+}
+
 interface RoundFormState {
   slot: string;
   basicAction: BasicActionSymbol;
-  extraType: "wait" | "left" | "right" | "lvbu" | "auto" | "sp" | "interaction";
+  extraType: "wait" | "lvbu" | "auto" | "sp" | "interaction";
   extraSlot: string;
   extraAction: BasicActionSymbol;
   waitMs: string;
@@ -65,11 +80,15 @@ interface RoundFormState {
 }
 
 const SLOT_OPTIONS = [...SLOT_KEYS];
+const ROUND_ACTION_BUTTON_CLASS =
+  "!inline-grid h-6 w-7 shrink-0 !place-items-center !p-0 !text-center [&_.bp4-button-text]:!m-0 [&_.bp4-button-text]:!leading-none";
+const TABLE_ACTION_CHIP_CLASS =
+  "text-xs sm:text-sm max-md:shrink-0 max-md:!rounded-lg max-md:![--chip-padding-x:0.375rem] max-md:![--chip-padding-y:0.125rem]";
 const BASIC_ACTION_OPTIONS = [
-  { value: "普", label: "A" },
-  { value: "大", label: "↑" },
-  { value: "下", label: "↓" },
-  { value: "sp", label: "圈" },
+  { value: "普", label: "A", menuLabel: "普攻 A" },
+  { value: "大", label: "↑", menuLabel: "大招 ↑" },
+  { value: "下", label: "↓", menuLabel: "下拉 ↓" },
+  { value: "sp", label: "圈", menuLabel: "圈" },
 ] as const;
 const BASIC_ACTION_LABEL_MAP: Record<RoundFormState["basicAction"], string> = {
   普: "A",
@@ -78,11 +97,16 @@ const BASIC_ACTION_LABEL_MAP: Record<RoundFormState["basicAction"], string> = {
   sp: "圈",
 };
 
-const getActionSortableId = (roundKey: string, index: number) => `${roundKey}-action-${index}`;
+function getActionSortableIds(roundKey: string, actions: string[][]): string[] {
+  const counts = new Map<string, number>();
+  return actions.map(([token]) => {
+    const count = (counts.get(token) ?? 0) + 1;
+    counts.set(token, count);
+    return `${roundKey}-action-${token}-${count}`;
+  });
+}
 const EXTRA_TYPES = [
   { value: "wait", label: "等待" },
-  { value: "left", label: "切换至左侧目标" },
-  { value: "right", label: "切换至右侧目标" },
   { value: "auto", label: "开启自动战斗" },
   { value: "interaction", label: "关卡内互动" },
 ] as const;
@@ -104,6 +128,10 @@ const SLOT_RESTART_TYPES: ReadonlySet<RoundFormState["restartType"]> = new Set([
   "bird",
 ]);
 const DEFAULT_WAIT_MS = 1000;
+const FULL_RESTART_TOKEN = "重开:全灭";
+
+const hasFullRestart = (entries: string[][]) =>
+  entries.some(([token]) => token === FULL_RESTART_TOKEN);
 
 const ROUND_LIMIT = 50;
 
@@ -142,8 +170,13 @@ interface ActionEditorHeaderProps {
   minRound: number;
   maxRound: number;
   hasRounds: boolean;
+  hasFullRestartActions: boolean;
+  globalWaitEnabled: boolean;
   onLoopRangeChange: (field: "start" | "end", value: number) => void;
   onAddRound: () => void;
+  onToggleGlobalWait: () => void;
+  onAddFullRestartToAllRounds: () => void;
+  onRemoveFullRestartFromAllRounds: () => void;
   onGenerateLoop: () => void;
 }
 
@@ -155,8 +188,13 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
   minRound,
   maxRound,
   hasRounds,
+  hasFullRestartActions,
+  globalWaitEnabled,
   onLoopRangeChange,
   onAddRound,
+  onToggleGlobalWait,
+  onAddFullRestartToAllRounds,
+  onRemoveFullRestartFromAllRounds,
   onGenerateLoop,
 }) => {
   const viewMeta = VIEW_MODE_META[viewMode];
@@ -170,9 +208,9 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
           <h3 className="text-lg font-bold">动作序列（{viewLabel}）</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400">{viewDescription}</p>
         </div>
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-3 flex-wrap justify-end">
-            <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:w-auto">
+          <div className="editor-view-controls flex flex-wrap items-center gap-1.5 max-md:self-start md:justify-end md:gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
               {Object.entries(VIEW_MODE_META).map(([key, meta]) => {
                 const mode = key as ActionViewMode;
                 const active = viewMode === mode;
@@ -192,24 +230,74 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 );
               })}
             </div>
-            <button
-              type="button"
-              className="editor-round-pill text-sm flex-shrink-0"
-              data-variant="warm"
-              onClick={onAddRound}
-            >
-              <Icon icon="add" />
-              <span>新增回合</span>
-            </button>
+            <div className="flex flex-none items-center gap-1.5 md:gap-2">
+              <Popover2
+                minimal
+                placement="bottom-end"
+                content={
+                  <Menu>
+                    <MenuItem
+                      text="全局等待"
+                      title="开启后，各回合的「额外操作 → 等待」时长大小同步，已添加的等待动作保留原时长。"
+                      role="menuitemcheckbox"
+                      aria-checked={globalWaitEnabled}
+                      labelElement={globalWaitEnabled ? <Icon icon="tick" aria-hidden /> : undefined}
+                      onClick={onToggleGlobalWait}
+                    />
+                    <MenuItem
+                      text="全局全灭重开"
+                      title={
+                        hasRounds
+                          ? "在每个回合末尾添加「全灭重开」，已有的回合会跳过。"
+                          : "新增回合后，可在每个回合末尾添加「全灭重开」。"
+                      }
+                      disabled={!hasRounds}
+                      aria-disabled={!hasRounds}
+                      onClick={onAddFullRestartToAllRounds}
+                    />
+                    <MenuItem
+                      text="取消全局全灭重开"
+                      title={
+                        hasFullRestartActions
+                          ? "移除所有回合中的「全灭重开」。"
+                          : "当前没有可移除的「全灭重开」动作。"
+                      }
+                      disabled={!hasFullRestartActions}
+                      aria-disabled={!hasFullRestartActions}
+                      onClick={onRemoveFullRestartFromAllRounds}
+                    />
+                  </Menu>
+                }
+              >
+                <button
+                  type="button"
+                  className="editor-round-pill text-sm flex-shrink-0"
+                  data-variant="violet"
+                >
+                  <Icon icon="chevron-down" aria-hidden />
+                  <span>全局操作</span>
+                </button>
+              </Popover2>
+              <button
+                type="button"
+                className="editor-round-pill text-sm flex-shrink-0"
+                data-variant="warm"
+                onClick={onAddRound}
+              >
+                <Icon icon="add" />
+                <span>新增回合</span>
+              </button>
+            </div>
           </div>
-          <div className="editor-loop-controls flex flex-wrap items-center justify-end gap-y-2 gap-x-3 sm:gap-x-4 text-sm text-gray-600 dark:text-gray-300">
-            <span className="font-medium text-gray-700 dark:text-gray-200 flex-shrink-0 whitespace-nowrap">
+          <div className="editor-loop-controls flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto py-1 text-sm text-gray-600 dark:text-gray-300 sm:w-auto sm:justify-end sm:gap-4 sm:overflow-visible sm:py-0">
+            <span className="flex-none whitespace-nowrap text-xs font-medium text-gray-700 dark:text-gray-200 sm:text-sm">
               生成循环
             </span>
-            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 basis-full sm:basis-auto sm:flex-nowrap">
+            <div className="flex flex-none items-center gap-1 whitespace-nowrap sm:gap-3">
               <span className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">起始</span>
               <NumericInput2
-                containerClassName={`editor-loop-range-input w-20 flex-none sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                containerClassName={`editor-loop-range-input w-10 flex-none max-sm:!px-1 sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                aria-label="起始回合"
                 inputClassName="!text-center"
                 intOnly
                 min={minRound}
@@ -219,10 +307,11 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
                 onValueChange={(value) => onLoopRangeChange("start", value)}
               />
             </div>
-            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 basis-full sm:basis-auto sm:flex-nowrap">
+            <div className="flex flex-none items-center gap-1 whitespace-nowrap sm:gap-3">
               <span className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">结束</span>
               <NumericInput2
-                containerClassName={`editor-loop-range-input w-20 flex-none sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                containerClassName={`editor-loop-range-input w-10 flex-none max-sm:!px-1 sm:w-24${hasRounds ? "" : " is-disabled"}`}
+                aria-label="结束回合"
                 inputClassName="!text-center"
                 intOnly
                 min={minRound}
@@ -234,7 +323,7 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
             </div>
             <button
               type="button"
-              className={`editor-round-pill text-sm flex-shrink-0 basis-full sm:basis-auto w-full sm:w-auto justify-center whitespace-nowrap${hasRounds ? "" : " is-disabled"}`}
+              className={`editor-round-pill flex-none whitespace-nowrap max-sm:!gap-1 max-sm:!px-2 max-sm:!text-xs max-sm:[&_svg]:!h-3.5 max-sm:[&_svg]:!w-3.5${hasRounds ? "" : " is-disabled"}`}
               data-variant="teal"
               onClick={onGenerateLoop}
               disabled={!hasRounds}
@@ -251,7 +340,11 @@ const ActionEditorHeader: FC<ActionEditorHeaderProps> = ({
 
 interface RoundChipProps {
   label: string;
+  token?: string;
   variant: ChipVariant;
+  onReplaceToken?: (token: string) => void;
+  onStartInsertion?: () => void;
+  isInsertionAnchor?: boolean;
   onRemove?: () => void;
   draggableAttributes?: DraggableAttributes;
   draggableListeners?: SyntheticListenerMap;
@@ -259,15 +352,38 @@ interface RoundChipProps {
   isDraggable?: boolean;
 }
 
+function stopDragFromPopover(event: SyntheticEvent<HTMLSpanElement>) {
+  // Portaled content still bubbles through this chip in React.
+  if (event.target instanceof Node && !event.currentTarget.contains(event.target)) {
+    event.stopPropagation();
+  }
+}
+
 const RoundChip: FC<RoundChipProps> = ({
   label,
+  token,
   variant,
+  onReplaceToken,
+  onStartInsertion,
+  isInsertionAnchor,
   onRemove,
   draggableAttributes,
   draggableListeners,
   className,
   isDraggable,
 }) => {
+  const basicAction = token ? parseBasicActionToken(token) : null;
+  const canEdit = basicAction !== null && onReplaceToken !== undefined;
+  const waitMs = token?.match(/^额外:等待:(\d+)$/)?.[1];
+  const canEditWait = waitMs !== undefined && onReplaceToken !== undefined;
+  const slotRestart = token ? parseSlotRestartToken(token) : null;
+  const canEditRestart = slotRestart !== null && onReplaceToken !== undefined;
+  const [waitEditorOpen, setWaitEditorOpen] = useState(false);
+  const [waitDraft, setWaitDraft] = useState("");
+  const waitInputRef = useRef<HTMLInputElement>(null);
+  const validWait = /^\d+$/.test(waitDraft) && Number.isSafeInteger(Number(waitDraft));
+  const isTargetSwitch = onStartInsertion !== undefined && isRecorderTargetSwitchToken(token ?? "");
+  const hasQuickControls = canEdit || isTargetSwitch;
   const cursorClass = isDraggable
     ? "cursor-grab active:cursor-grabbing"
     : onRemove
@@ -280,27 +396,214 @@ const RoundChip: FC<RoundChipProps> = ({
         "editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap",
         cursorClass,
         onRemove && "pr-1.5",
+        hasQuickControls && "md:!gap-0.5 md:!pr-1.5",
+        isTargetSwitch && "max-md:!p-0",
+        isInsertionAnchor && "ring-2 ring-blue-500 ring-offset-1",
         className,
       )}
       data-variant={variant}
+      data-editable={canEdit || undefined}
       {...(draggableAttributes ?? {})}
       {...(draggableListeners ?? {})}
     >
-      <span className="truncate">{label}</span>
-      {onRemove ? (
-        <button
-          type="button"
-          className="ml-2 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 text-slate-500 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70 dark:hover:bg-slate-600/80 dark:text-slate-200"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRemove();
+      {(hasQuickControls || canEditWait || canEditRestart) && (
+        <span
+          className={isTargetSwitch ? "inline-flex md:hidden" : "inline-flex"}
+          onClick={(event) => event.stopPropagation()}
+          onMouseDown={stopDragFromPopover}
+          onTouchStart={stopDragFromPopover}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+            }
           }}
-          aria-label="移除此动作"
         >
-          <Icon icon="small-cross" iconSize={12} />
-        </button>
-      ) : null}
+          <Popover2
+            minimal
+            usePortal
+            placement="bottom-start"
+            targetProps={{ className: "!inline-flex" }}
+            isOpen={canEditWait ? waitEditorOpen : undefined}
+            autoFocus={canEditWait ? false : undefined}
+            onOpened={canEditWait ? () => {
+              if (window.matchMedia?.("(min-width: 768px)")?.matches) {
+                waitInputRef.current?.focus({ preventScroll: true });
+                waitInputRef.current?.select();
+              }
+            } : undefined}
+            onInteraction={
+              canEditWait
+                ? (open) => {
+                    if (open) {
+                      setWaitDraft(waitMs);
+                    }
+                    setWaitEditorOpen(open);
+                  }
+                : undefined
+            }
+            content={canEditWait ? (
+              <form
+                noValidate
+                aria-label="编辑等待时间"
+                className="flex items-center gap-2 p-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (validWait) {
+                    onReplaceToken(`额外:等待:${Number(waitDraft)}`);
+                    setWaitEditorOpen(false);
+                  }
+                }}
+              >
+                <InputGroup
+                  inputRef={waitInputRef}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1000}
+                  className="w-24 max-md:[&_.bp4-input]:!text-base"
+                  aria-label="等待时间（毫秒）"
+                  value={waitDraft}
+                  onChange={(event) => setWaitDraft(event.currentTarget.value)}
+                />
+                <span className="text-xs">毫秒</span>
+                <Button type="submit" small className="!font-normal" disabled={!validWait}>
+                  保存
+                </Button>
+              </form>
+            ) : canEditRestart ? (
+              <div role="group" aria-label="切换重开号位" className="flex items-center gap-0.5 p-1 text-sm">
+                {SLOT_KEYS.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    aria-label={`${slot} 号位`}
+                    aria-pressed={slot === slotRestart.slot}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "min-h-7 min-w-7 rounded px-1.5",
+                      slot === slotRestart.slot
+                        ? "bg-[color-mix(in_srgb,var(--maayuan-accent,#8b5cf6)_18%,transparent)]"
+                        : "hover:bg-black/5 dark:hover:bg-white/10",
+                    )}
+                    onClick={() => onReplaceToken(`重开:检测${slot}号位${slotRestart.condition}`)}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div
+                role="group"
+                aria-label={canEdit ? "选择动作类型" : "目标切换操作"}
+                className="flex items-center gap-0.5 p-1 text-sm [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:rounded [&>button]:px-1.5"
+              >
+                {canEdit && BASIC_ACTION_OPTIONS.map(({ value, label, menuLabel }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={menuLabel}
+                    aria-pressed={value === basicAction.symbol}
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      value === basicAction.symbol
+                        ? "bg-[color-mix(in_srgb,var(--maayuan-accent,#8b5cf6)_18%,transparent)]"
+                        : "hover:bg-black/5 dark:hover:bg-white/10",
+                    )}
+                    onClick={() => onReplaceToken(`${basicAction.slot}${value}`)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {onStartInsertion && (
+                  <button
+                    type="button"
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "font-bold hover:bg-black/5 dark:hover:bg-white/10 md:hidden",
+                    )}
+                    aria-label="在此动作后插入"
+                    title="在此动作后插入"
+                    onClick={onStartInsertion}
+                  >
+                    ＋
+                  </button>
+                )}
+                {onRemove && (
+                  <button
+                    type="button"
+                    aria-label="移除此动作"
+                    className={clsx(
+                      Classes.POPOVER_DISMISS,
+                      "hover:bg-red-500/10 hover:text-red-600 md:hidden",
+                    )}
+                    onClick={onRemove}
+                  >
+                    删
+                  </button>
+                )}
+              </div>
+            )}
+          >
+            <button
+              type="button"
+              className={clsx(
+                "text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-blue-300",
+                hasQuickControls && "editor-round-chip-edit-trigger md:!pr-0.5",
+              )}
+              aria-label={
+                canEditWait
+                  ? `编辑等待：${label}`
+                  : canEditRestart
+                    ? `编辑重开号位：${label}`
+                    : canEdit
+                      ? `编辑动作：${label}`
+                      : `目标切换操作：${label}`
+              }
+            >
+              {label}
+            </button>
+          </Popover2>
+        </span>
+      )}
+      {!canEdit && !canEditWait && !canEditRestart && (
+        <span className={clsx("truncate", isTargetSwitch && "hidden md:inline")}>{label}</span>
+      )}
+      {(onRemove || (hasQuickControls && onStartInsertion)) && (
+        <span
+          className={clsx(
+            "items-center gap-0.5",
+            hasQuickControls ? "hidden md:inline-flex" : "ml-2 inline-flex",
+          )}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.stopPropagation();
+            }
+          }}
+        >
+          {hasQuickControls && onStartInsertion && (
+            <button
+              type="button"
+              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 font-bold hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70"
+              aria-label={`在此动作后插入：${label}`}
+              title="在此动作后插入"
+              onClick={onStartInsertion}
+            >
+              ＋
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-white/60 text-slate-500 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 dark:bg-slate-700/70 dark:hover:bg-slate-600/80 dark:text-slate-200"
+              onClick={onRemove}
+              aria-label="移除此动作"
+            >
+              <Icon icon="small-cross" iconSize={12} />
+            </button>
+          )}
+        </span>
+      )}
     </div>
   );
 };
@@ -324,12 +627,6 @@ function cloneRoundActions(source: RoundActionsInput): RoundActionsInput {
     result[round] = actions.map((entry) => [...entry]);
   }
   return result;
-}
-
-function ensureRoundKey(roundKey: string, input: RoundActionsInput) {
-  if (!input[roundKey]) {
-    input[roundKey] = [];
-  }
 }
 
 // 根据现有回合顺序，重新从 1 开始连续编号
@@ -409,6 +706,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     return initial;
   });
   const [viewMode, setViewMode] = useState<ActionViewMode>("round");
+  const [restartExpanded, setRestartExpanded] = useState(false);
+  const [globalWaitMs, setGlobalWaitMs] = useState<string | null>(null);
+  const [insertionPoint, setInsertionPoint] = useState<InsertionPoint | null>(null);
+  const activeInsertion =
+    insertionPoint &&
+    roundActions[insertionPoint.roundKey]?.[insertionPoint.index]?.[0] === insertionPoint.token
+      ? insertionPoint
+      : null;
+
+  useEffect(() => {
+    if (insertionPoint && !activeInsertion) {
+      setInsertionPoint(null);
+    }
+  }, [activeInsertion, insertionPoint]);
 
   const sensors = useSensors(
     useSensor(MouseSensor, {
@@ -428,16 +739,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     const normalized = normalizeRoundActions(original);
     const reindexed = reindexRoundActions(normalized);
 
-    setRoundActions((prev) => {
-      const merged: RoundActionsInput = { ...reindexed };
-      // 保留此前存在但已被清空的占位回合，避免 UI 抖动
-      Object.entries(prev).forEach(([roundKey, entries]) => {
-        if (!merged[roundKey] && entries.length === 0) {
-          merged[roundKey] = [];
-        }
-      });
-      return isEqual(prev, merged) ? prev : merged;
-    });
+    setRoundActions((prev) => isEqual(prev, reindexed) ? prev : reindexed);
 
     // 若检测到存在跳号/重复号导致的重算，则回写到全局 actions，保证“首次打开/导入”后立即修正
     if (!isEqual(normalized, reindexed)) {
@@ -552,6 +854,24 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     }));
   }, []);
 
+  const handleToggleGlobalWait = () => {
+    if (globalWaitMs === null) {
+      const firstRoundForm = roundForms[roundKeys[0]];
+      setGlobalWaitMs(firstRoundForm?.waitMs ?? String(DEFAULT_WAIT_MS));
+      return;
+    }
+
+    setRoundForms((prev) =>
+      Object.fromEntries(
+        roundKeys.map((key) => [
+          key,
+          { ...(prev[key] ?? defaultFormState()), waitMs: globalWaitMs },
+        ]),
+      ),
+    );
+    setGlobalWaitMs(null);
+  };
+
   const handleLoopRangeChange = useCallback(
     (field: "start" | "end", nextValue: number) => {
       if (!hasRounds) {
@@ -641,8 +961,57 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     });
   }, [applyRoundActions]);
 
+  const handleAddFullRestartToAllRounds = useCallback(() => {
+    const rounds = Object.values(roundActions);
+    if (rounds.length === 0) {
+      return;
+    }
+    const skipped = rounds.filter(hasFullRestart).length;
+    const added = rounds.length - skipped;
+
+    if (added === 0) {
+      AppToaster.show({ message: "所有回合都已有全灭重开" });
+      return;
+    }
+
+    applyRoundActions((current) => {
+      for (const entries of Object.values(current)) {
+        if (!hasFullRestart(entries)) {
+          entries.push([FULL_RESTART_TOKEN]);
+        }
+      }
+      return current;
+    });
+    AppToaster.show({
+      message: `已为 ${added} 个回合添加全灭重开${skipped ? `，跳过 ${skipped} 个已有回合` : ""}`,
+      intent: "success",
+    });
+  }, [applyRoundActions, roundActions]);
+
+  const handleRemoveFullRestartFromAllRounds = useCallback(() => {
+    const affectedRounds = Object.values(roundActions).filter(hasFullRestart).length;
+    if (affectedRounds === 0) {
+      return;
+    }
+
+    setInsertionPoint(null);
+    applyRoundActions((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([round, entries]) => [
+          round,
+          entries.filter(([token]) => token !== FULL_RESTART_TOKEN),
+        ]),
+      ),
+    );
+    AppToaster.show({
+      message: `已移除 ${affectedRounds} 个回合的全灭重开`,
+      intent: "success",
+    });
+  }, [applyRoundActions, roundActions]);
+
   const handleRemoveRound = useCallback(
     (roundKey: string) => {
+      setInsertionPoint(null);
       applyRoundActions((current) => {
         const next = cloneRoundActions(current);
         delete next[roundKey];
@@ -653,20 +1022,87 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     [applyRoundActions],
   );
 
+  const startInsertion = (roundKey: string, index: number, token: string) => {
+    setInsertionPoint({ roundKey, index, token, position: "after" });
+    document.getElementById(`round-action-controls-${roundKey}`)?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "center",
+    });
+  };
+
   const handleAddToken = useCallback(
     (roundKey: string, token: string) => {
+      const insertion = activeInsertion?.roundKey === roundKey ? activeInsertion : null;
+      const insertOffset = insertion?.position === "before" ? 0 : 1;
+      const insertIndex = insertion ? insertion.index + insertOffset : (roundActions[roundKey]?.length ?? 0);
+      const followingEntries = isRecorderTargetSwitchToken(token)
+        ? roundKeys.flatMap((key) =>
+            Number(key) < Number(roundKey) ? [] : roundActions[key].slice(key === roundKey ? insertIndex : 0),
+          )
+        : [];
       applyRoundActions((current) => {
-        const next = cloneRoundActions(current);
-        ensureRoundKey(roundKey, next);
-        next[roundKey].push([token]);
-        return next;
+        const round = current[roundKey] ?? [];
+        if (insertion && round[insertion.index]?.[0] !== insertion.token) {
+          return current;
+        }
+        const index = insertion ? insertIndex : round.length;
+        const nextRound = [...round];
+        nextRound.splice(index, 0, [token]);
+        return { ...current, [roundKey]: nextRound };
       });
+      if (
+        followingEntries.some(([action, ...metadata]) =>
+          isRecorderAttackToken(action) &&
+          metadata.some(isRecorderExplicitTargetMetadata),
+        )
+      ) {
+        AppToaster.show(
+          {
+            intent: "warning",
+            message: "后续动作已有指定目标，请查看「快速编辑」页面，确认敌方目标。",
+          },
+          "manual-target-switch",
+        );
+      }
+      if (insertion) {
+        setInsertionPoint(
+          insertion.position === "before"
+            ? { ...insertion, index: insertIndex + 1 }
+            : { ...insertion, index: insertIndex, token },
+        );
+      }
+    },
+    [activeInsertion, applyRoundActions, roundActions, roundKeys],
+  );
+
+  const handleReplaceToken = useCallback(
+    (roundKey: string, index: number, token: string, replacement: string) => {
+      if (token === replacement) {
+        return;
+      }
+      applyRoundActions((current) => {
+        const entry = current[roundKey]?.[index];
+        if (!entry || entry[0] !== token) {
+          return current;
+        }
+        const round = [...current[roundKey]];
+        round[index] = [replacement, ...entry.slice(1)];
+        return { ...current, [roundKey]: round };
+      });
+      setInsertionPoint((point) =>
+        point?.roundKey === roundKey && point.index === index && point.token === token
+          ? { ...point, token: replacement }
+          : point,
+      );
     },
     [applyRoundActions],
   );
 
   const handleRemoveToken = useCallback(
     (roundKey: string, index: number) => {
+      setInsertionPoint((point) =>
+        point?.roundKey === roundKey && index <= point.index ? null : point,
+      );
       applyRoundActions((current) => {
         const next = cloneRoundActions(current);
         const list = next[roundKey] ?? [];
@@ -682,6 +1118,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
 
   const handleRecorderChange = useCallback(
     (next: RoundActionsInput, metaPatch?: RecorderMetaPatch) => {
+      setInsertionPoint(null);
       applyRoundActions(() => next, metaPatch);
     },
     [applyRoundActions],
@@ -705,16 +1142,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
       const form = roundForms[roundKey] ?? defaultFormState();
       switch (form.extraType) {
         case "wait": {
-          const waitMs = Math.max(0, Number.parseInt(form.waitMs, 10) || DEFAULT_WAIT_MS);
+          const duration = Number.parseInt(globalWaitMs ?? form.waitMs, 10);
+          const waitMs = Number.isFinite(duration) ? Math.max(0, duration) : DEFAULT_WAIT_MS;
           handleAddToken(roundKey, "额外:等待:" + waitMs);
           break;
         }
-        case "left":
-          handleAddToken(roundKey, "额外:左侧目标");
-          break;
-        case "right":
-          handleAddToken(roundKey, "额外:右侧目标");
-          break;
         case "lvbu":
           handleAddToken(roundKey, "额外:吕布");
           break;
@@ -731,14 +1163,15 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           break;
       }
     },
-    [handleAddToken, roundForms],
+    [globalWaitMs, handleAddToken, roundForms],
   );
 
   const handleAddRestartAction = useCallback(
-    (roundKey: string) => {
+    (roundKey: string, restartType?: RoundFormState["restartType"]) => {
       const form = roundForms[roundKey] ?? defaultFormState();
+      const slot = form.restartSlot || "1";
       let token: string;
-      switch (form.restartType) {
+      switch (restartType ?? form.restartType) {
         case "manual":
           token = "重开:左上角";
           break;
@@ -751,28 +1184,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         case "blue":
           token = "重开:无蓝星";
           break;
-        case "down": {
-          const slot = form.restartSlot || "1";
+        case "down":
           token = "重开:检测" + slot + "号位阵亡";
           break;
-        }
-        case "retreat": {
-          const slot = form.restartSlot || "1";
+        case "retreat":
           token = "重开:检测" + slot + "号位退场";
           break;
-        }
-        case "dragon": {
-          const slot = form.restartSlot || "1";
+        case "dragon":
           token = "重开:检测" + slot + "号位龙气";
           break;
-        }
-        case "bird": {
-          const slot = form.restartSlot || "1";
+        case "bird":
           token = "重开:检测" + slot + "号位鹦鹉";
           break;
-        }
         default:
-          token = "重开:全灭";
+          token = FULL_RESTART_TOKEN;
           break;
       }
       handleAddToken(roundKey, token);
@@ -924,7 +1349,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     if (token === "重开:左上角") {
       return "左上角重开";
     }
-    if (token === "重开:全灭") {
+    if (token === FULL_RESTART_TOKEN) {
       return "全灭重开";
     }
     if (token.startsWith("重开:检测")) {
@@ -961,6 +1386,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           newKey: String(idx + 1),
         }));
 
+        setInsertionPoint(null);
         setRoundForms((prev) => {
           const next: Record<string, RoundFormState> = {};
           mappings.forEach(({ oldKey, newKey }) => {
@@ -1004,6 +1430,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         if (targetIndex === activeIndex) {
           return;
         }
+        setInsertionPoint((point) => (point?.roundKey === activeRound ? null : point));
         applyRoundActions((current) => {
           const source = current[activeRound] ?? [];
           if (
@@ -1025,44 +1452,125 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     [applyRoundActions, roundActions, roundKeys, setRoundForms],
   );
 
-  const renderActionControls = (roundKey: string, form: RoundFormState) => (
-    <div className="flex flex-wrap gap-4">
-      <div className="space-y-2">
-        <div className="text-sm font-medium">基础动作</div>
-        <div className="flex flex-wrap gap-2 items-center">
-          <HTMLSelect
-            value={form.slot}
-            onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
+  const renderRestartSlot = (roundKey: string, slot: string) => (
+    <HTMLSelect
+      aria-label="重开检测号位"
+      value={slot}
+      onChange={(e) => updateForm(roundKey, { restartSlot: e.currentTarget.value })}
+    >
+      {SLOT_OPTIONS.map((value) => (
+        <option key={value} value={value}>
+          {value} 号位
+        </option>
+      ))}
+    </HTMLSelect>
+  );
+
+  const renderActionControls = (roundKey: string, form: RoundFormState, compact = false) => (
+    <div
+      id={`round-action-controls-${roundKey}`}
+      className={clsx("flex flex-wrap items-stretch gap-x-4", compact ? "gap-y-2 md:gap-y-4" : "gap-y-4")}
+    >
+      {activeInsertion?.roundKey === roundKey && (
+        <div className="flex basis-full items-center gap-2">
+          <span role="status" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-sm font-normal leading-none">
+            <span>在第 {activeInsertion.index + 1} 个动作</span>
+            <button
+              type="button"
+              className="inline-grid h-6 w-6 shrink-0 place-items-center rounded border border-zinc-300/60 bg-zinc-100/50 p-0 text-center text-sm font-normal leading-none text-zinc-700 hover:bg-zinc-200/60 dark:border-zinc-600/60 dark:bg-zinc-800/50 dark:text-zinc-200 dark:hover:bg-zinc-700/60"
+              aria-label={activeInsertion.position === "after" ? "切换为在动作前插入" : "切换为在动作后插入"}
+              onClick={() => setInsertionPoint((point) => point && {
+                ...point,
+                position: point.position === "after" ? "before" : "after",
+              })}
+            >
+              {activeInsertion.position === "after" ? "后" : "前"}
+            </button>
+            <span>插入</span>
+          </span>
+          <Button
+            type="button"
+            small
+            minimal
+            className="shrink-0 whitespace-nowrap !font-bold"
+            onClick={() => setInsertionPoint(null)}
           >
-            {SLOT_OPTIONS.map((value) => (
-              <option key={value} value={value}>
-                {value} 号位
-              </option>
-            ))}
-          </HTMLSelect>
-          <div className="flex flex-wrap gap-2">
-            {BASIC_ACTION_OPTIONS.map((option) => {
-              const isActive = form.basicAction === option.value;
-              return (
-                <Button
-                  key={option.value}
-                  small
-                  outlined={!isActive}
-                  intent={isActive ? "primary" : undefined}
-                  onClick={() => handleAddBasicAction(roundKey, option.value)}
-                >
-                  {option.label}
-                </Button>
-              );
-            })}
+            结束插入
+          </Button>
+        </div>
+      )}
+      <div className="flex max-w-full min-w-0 items-stretch gap-6 overflow-x-auto sm:gap-5">
+        <div className="flex flex-none flex-col gap-2">
+          <div className="text-sm font-medium">目标切换</div>
+          <div className="flex grow items-center">
+            <div className="flex gap-1.5 sm:gap-2" role="group" aria-label="切换目标">
+              <Button
+                type="button"
+                small
+                outlined
+                className={ROUND_ACTION_BUTTON_CLASS}
+                aria-label="切换至左侧目标"
+                title="切换至左侧目标"
+                onClick={() => handleAddToken(roundKey, "额外:左侧目标")}
+              >
+                ←
+              </Button>
+              <Button
+                type="button"
+                small
+                outlined
+                className={ROUND_ACTION_BUTTON_CLASS}
+                aria-label="切换至右侧目标"
+                title="切换至右侧目标"
+                onClick={() => handleAddToken(roundKey, "额外:右侧目标")}
+              >
+                →
+              </Button>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-none flex-col gap-2">
+          <div className="text-sm font-medium">基础动作</div>
+          <div className="flex grow items-center gap-1.5 sm:gap-2">
+            <HTMLSelect
+              aria-label="基础动作号位"
+              value={form.slot}
+              onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
+            >
+              {SLOT_OPTIONS.map((value) => (
+                <option key={value} value={value}>
+                  {value}号位
+                </option>
+              ))}
+            </HTMLSelect>
+            <div className="flex gap-1.5 sm:gap-2">
+              {BASIC_ACTION_OPTIONS.map((option) => {
+                const isActive = form.basicAction === option.value;
+                return (
+                  <Button
+                    key={option.value}
+                    small
+                    outlined={!isActive}
+                    intent={isActive ? "primary" : undefined}
+                    className={ROUND_ACTION_BUTTON_CLASS}
+                    onClick={() => handleAddBasicAction(roundKey, option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex max-w-full min-w-0 flex-col gap-2 max-md:basis-full">
         <div className="text-sm font-medium">额外操作</div>
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex grow flex-wrap content-center items-center gap-1.5 sm:gap-2">
           <HTMLSelect
+            className={
+              form.extraType === "wait" ? "max-sm:w-24 max-sm:[&_select]:w-full" : undefined
+            }
             value={form.extraType}
             onChange={(e) =>
               updateForm(roundKey, {
@@ -1076,55 +1584,113 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               </option>
             ))}
           </HTMLSelect>
-          {/* 移除“再次行动”额外操作选项 */}
           {form.extraType === "wait" && (
             <InputGroup
-              value={form.waitMs}
-              onChange={(e) => updateForm(roundKey, { waitMs: e.currentTarget.value })}
+              className="w-20 flex-none max-sm:[&_.bp4-input]:!px-2 sm:w-[120px]"
+              value={globalWaitMs ?? form.waitMs}
+              onChange={(e) => {
+                const waitMs = e.currentTarget.value;
+                if (globalWaitMs === null) {
+                  updateForm(roundKey, { waitMs });
+                } else {
+                  setGlobalWaitMs(waitMs);
+                }
+              }}
               type="number"
               min={0}
+              step={1000}
               placeholder="毫秒"
-              style={{ width: 120 }}
             />
           )}
-          <Button onClick={() => handleAddExtraAction(roundKey)}>＋额外</Button>
+          <Button
+            type="button"
+            small
+            className="whitespace-nowrap !min-h-8 !px-2 sm:!px-3"
+            onClick={() => handleAddExtraAction(roundKey)}
+          >
+            ＋额外
+          </Button>
         </div>
       </div>
 
-      <div className="space-y-2">
-        <div className="text-sm font-medium">重开设置</div>
-        <div className="flex flex-wrap gap-2 items-center">
-          <HTMLSelect
-            value={form.restartType}
-            onChange={(e) =>
-              updateForm(roundKey, {
-                restartType: e.currentTarget.value as RoundFormState["restartType"],
-              })
-            }
+      <div className={clsx("flex min-w-0 flex-col gap-2", restartExpanded && "basis-full")}>
+        <div className="flex items-center gap-2">
+          <div className="text-sm font-medium">重开设置</div>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs text-slate-600 hover:underline dark:text-slate-300"
+            aria-expanded={restartExpanded}
+            aria-controls={`restart-controls-${roundKey}`}
+            onClick={() => setRestartExpanded((expanded) => !expanded)}
           >
-            {RESTART_TYPES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </HTMLSelect>
-          {SLOT_RESTART_TYPES.has(form.restartType) && (
-            <HTMLSelect
-              value={form.restartSlot}
-              onChange={(e) =>
-                updateForm(roundKey, {
-                  restartSlot: e.currentTarget.value,
-                })
-              }
-            >
-              {SLOT_OPTIONS.map((value) => (
-                <option key={value} value={value}>
-                  {value} 号位
-                </option>
-              ))}
-            </HTMLSelect>
+            <Icon icon={restartExpanded ? "chevron-up" : "chevron-down"} size={12} />
+            {restartExpanded ? "收起" : "展开"}
+          </button>
+        </div>
+        <div
+          id={`restart-controls-${roundKey}`}
+          className={clsx(
+            "flex grow gap-2",
+            restartExpanded ? "flex-col" : "flex-wrap content-center items-center",
           )}
-          <Button onClick={() => handleAddRestartAction(roundKey)}>＋重开</Button>
+        >
+          {restartExpanded ? (
+            [
+              { label: "无需指定号位", requiresSlot: false },
+              { label: "按号位检测", requiresSlot: true },
+            ].map(({ label, requiresSlot }) => (
+              <div
+                key={label}
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label={label}
+              >
+                {requiresSlot && renderRestartSlot(roundKey, form.restartSlot)}
+                {RESTART_TYPES.filter(
+                  ({ value }) => SLOT_RESTART_TYPES.has(value) === requiresSlot,
+                ).map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    small
+                    outlined
+                    className="!font-normal"
+                    onClick={() => handleAddRestartAction(roundKey, value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ))
+          ) : (
+            <>
+              <HTMLSelect
+                aria-label="重开类型"
+                value={form.restartType}
+                onChange={(e) =>
+                  updateForm(roundKey, {
+                    restartType: e.currentTarget.value as RoundFormState["restartType"],
+                  })
+                }
+              >
+                {RESTART_TYPES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </HTMLSelect>
+              {SLOT_RESTART_TYPES.has(form.restartType) &&
+                renderRestartSlot(roundKey, form.restartSlot)}
+              <Button
+                type="button"
+                small
+                className="whitespace-nowrap !min-h-8 !px-3"
+                onClick={() => handleAddRestartAction(roundKey)}
+              >
+                ＋重开
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -1140,8 +1706,13 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
         minRound={minRound}
         maxRound={maxRound}
         hasRounds={hasRounds}
+        hasFullRestartActions={Object.values(roundActions).some(hasFullRestart)}
+        globalWaitEnabled={globalWaitMs !== null}
         onLoopRangeChange={handleLoopRangeChange}
         onAddRound={handleAddRound}
+        onToggleGlobalWait={handleToggleGlobalWait}
+        onAddFullRestartToAllRounds={handleAddFullRestartToAllRounds}
+        onRemoveFullRestartFromAllRounds={handleRemoveFullRestartFromAllRounds}
         onGenerateLoop={handleGenerateLoop}
       />
 
@@ -1156,7 +1727,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
               {roundKeys.map((roundKey, roundIndex) => {
                 const actions = roundActions[roundKey] ?? [];
                 const form = roundForms[roundKey] ?? defaultFormState();
-                const actionItems = actions.map((_, index) => getActionSortableId(roundKey, index));
+                const actionItems = getActionSortableIds(roundKey, actions);
 
                 if (viewMode === "round") {
                   return (
@@ -1203,8 +1774,8 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                               <ul className="flex flex-wrap gap-2 p-0 m-0 list-none">
                                 {actions.map((entry, index) => (
                                   <Sortable
-                                    key={getActionSortableId(roundKey, index)}
-                                    id={getActionSortableId(roundKey, index)}
+                                    key={actionItems[index]}
+                                    id={actionItems[index]}
                                     data={{ type: "action", roundKey, index }}
                                     className="list-none"
                                   >
@@ -1214,7 +1785,18 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                     }) => (
                                       <RoundChip
                                         label={formatTokenLabel(entry[0] ?? "")}
+                                        token={entry[0]}
                                         variant={resolveChipVariant(entry[0] ?? "")}
+                                        onReplaceToken={(token) =>
+                                          handleReplaceToken(roundKey, index, entry[0], token)
+                                        }
+                                        onStartInsertion={() =>
+                                          startInsertion(roundKey, index, entry[0])
+                                        }
+                                        isInsertionAnchor={
+                                          activeInsertion?.roundKey === roundKey &&
+                                          activeInsertion.index === index
+                                        }
                                         onRemove={() => handleRemoveToken(roundKey, index)}
                                         draggableAttributes={actionAttributes}
                                         draggableListeners={actionListeners}
@@ -1265,7 +1847,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                     className="list-none"
                   >
                     {({ attributes, listeners }) => (
-                      <Card className="card-shadow-subtle space-y-4 !p-4">
+                      <Card className="card-shadow-subtle space-y-3 !p-3 md:space-y-4 md:!p-4">
                         <div className="flex items-center justify-between">
                           <div
                             className="flex items-center gap-2 cursor-move select-none text-sm"
@@ -1292,18 +1874,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                           </Button>
                         </div>
 
-                        <div className="space-y-4">
+                        <div className="space-y-3 md:space-y-4">
                           <div className="overflow-x-auto">
-                            <div className="flex gap-4 min-w-max">
+                            <div className="flex min-w-max gap-2 md:gap-4">
                               {slotsToRender.map((slot) => {
                                 const slotNumber = Number(slot);
                                 const spy = slotAssignments?.[slotNumber];
                                 const tokensForSlot = slotMap[slot] ?? [];
                                 const isActive = form.slot === slot;
+                                const slotName = spy?.name ?? `密探 ${slot}`;
                                 return (
                                   <div
                                     key={slot}
                                     role="button"
+                                    aria-pressed={isActive}
                                     tabIndex={0}
                                     onClick={() => handleSelectSpy(roundKey, slot)}
                                     onKeyDown={(e) => {
@@ -1313,19 +1897,19 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                       }
                                     }}
                                     className={clsx(
-                                      "min-w-[180px] rounded-md border p-3 cursor-pointer select-none transition-colors",
+                                      "rounded-md border p-2 cursor-pointer select-none transition-colors max-md:w-max max-md:shrink-0 md:min-w-[180px] md:p-3",
                                       isActive
                                         ? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-500/10"
                                         : "border-gray-200 dark:border-gray-600 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:border-blue-400/30",
                                     )}
                                   >
-                                    <div className="text-sm font-semibold">
-                                      {spy?.name ?? `密探 ${slot}`}
+                                    <div className="min-w-0 text-sm font-semibold max-md:truncate" title={slotName}>
+                                      {slotName}
                                     </div>
-                                    <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                                    <div className="mt-0.5 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
                                       {slot} 号位
                                     </div>
-                                    <div className="mt-2 flex flex-wrap gap-2">
+                                    <div className="mt-1.5 flex gap-1 md:mt-2 md:flex-wrap md:gap-2">
                                       {tokensForSlot.length > 0 ? (
                                         tokensForSlot.map((entry) => {
                                           const summaryLabel = `${entry.index + 1}${formatTokenSummary(entry.token)}`;
@@ -1333,11 +1917,22 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                             <RoundChip
                                               key={`${roundKey}-${slot}-${entry.index}-${entry.token}`}
                                               label={summaryLabel}
+                                              token={entry.token}
                                               variant={resolveChipVariant(entry.token)}
+                                              onReplaceToken={(token) =>
+                                                handleReplaceToken(roundKey, entry.index, entry.token, token)
+                                              }
+                                              onStartInsertion={() =>
+                                                startInsertion(roundKey, entry.index, entry.token)
+                                              }
+                                              isInsertionAnchor={
+                                                activeInsertion?.roundKey === roundKey &&
+                                                activeInsertion.index === entry.index
+                                              }
                                               onRemove={() =>
                                                 handleRemoveToken(roundKey, entry.index)
                                               }
-                                              className="text-xs sm:text-sm"
+                                              className={TABLE_ACTION_CHIP_CLASS}
                                             />
                                           );
                                         })
@@ -1354,7 +1949,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                           </div>
 
                           {(others.length > 0 || (errors?.length ?? 0) > 0) && (
-                            <div className="rounded-md border border-dashed border-gray-200 dark:border-gray-600 p-3">
+                            <div className="rounded-md border border-dashed border-gray-200 dark:border-gray-600 p-2 md:p-3">
                               {errors && errors.length > 0 && (
                                 <div className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">
                                   非法额外动作：
@@ -1370,16 +1965,27 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                               <div className="text-xs font-medium text-gray-600 dark:text-gray-300">
                                 其他动作
                               </div>
-                              <div className="mt-2 flex flex-wrap gap-2">
+                              <div className="mt-1.5 flex flex-wrap gap-1 md:mt-2 md:gap-2">
                                 {others.map((entry) => {
                                   const summaryLabel = `${entry.index + 1}${formatTokenSummary(entry.token)}`;
                                   return (
                                     <RoundChip
                                       key={`${roundKey}-other-${entry.index}-${entry.token}`}
                                       label={summaryLabel}
+                                      token={entry.token}
                                       variant={resolveChipVariant(entry.token)}
+                                      onReplaceToken={(token) =>
+                                        handleReplaceToken(roundKey, entry.index, entry.token, token)
+                                      }
                                       onRemove={() => handleRemoveToken(roundKey, entry.index)}
-                                      className="text-xs sm:text-sm"
+                                      onStartInsertion={() =>
+                                        startInsertion(roundKey, entry.index, entry.token)
+                                      }
+                                      isInsertionAnchor={
+                                        activeInsertion?.roundKey === roundKey &&
+                                        activeInsertion.index === entry.index
+                                      }
+                                      className={TABLE_ACTION_CHIP_CLASS}
                                     />
                                   );
                                 })}
@@ -1387,7 +1993,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                             </div>
                           )}
 
-                          {renderActionControls(roundKey, form)}
+                          {renderActionControls(roundKey, form, true)}
                         </div>
                       </Card>
                     )}

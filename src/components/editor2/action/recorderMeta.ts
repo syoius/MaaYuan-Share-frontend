@@ -3,6 +3,7 @@ import {
   getRecorderDeadTargetIndices,
   getRecorderSpawnedTargetIndices,
   isRecorderAttackToken,
+  isRecorderExplicitTargetMetadata,
   isRecorderTargetSwitchToken,
   parseRecorderTargetMetadata,
   setRecorderTokenDeadTargetFallback,
@@ -19,6 +20,7 @@ export interface RecorderMetaChange {
    * 当前动作实际命中的敌人位（内部索引 1-5），与悬浮窗编辑记录保持一致。
    */
   target?: number
+  targetExplicit?: boolean
   /**
    * 本动作前发生的“左侧目标”次数，用于还原悬浮窗切换状态。
    */
@@ -132,6 +134,10 @@ const readChange = (value: unknown): RecorderMetaChange => {
 
   return {
     ...(target >= MIN_TARGET_INDEX ? { target } : {}),
+    ...(target >= MIN_TARGET_INDEX &&
+    (value['targetExplicit'] ?? value['target_explicit']) === true
+      ? { targetExplicit: true }
+      : {}),
     ...(value['left'] === undefined ? {} : { left }),
     ...(value['right'] === undefined ? {} : { right }),
     ...(Array.from(new Set(dead)).sort((a, b) => a - b).length
@@ -335,6 +341,7 @@ export function syncRecorderMetaFromRoundActions(
           ...(recordedTargetIndex >= MIN_TARGET_INDEX
             ? { target: recordedTargetIndex }
             : {}),
+          ...(metadata.some(isRecorderExplicitTargetMetadata) ? { targetExplicit: true } : {}),
           left: leftSwitches,
           right: rightSwitches,
           ...(status.dead.length ? { dead: status.dead } : {}),
@@ -552,10 +559,12 @@ export function hydrateRoundActionsWithRecorderMeta(
           .map((value) => parseRecorderTargetMetadata(value))
           .find((value) => value !== undefined)
         const targetIndex =
-          change.target ?? getRecorderMetaTargetIndex(meta, round, attackNumber)
+          existingTargetIndex ?? change.target ?? getRecorderMetaTargetIndex(meta, round, attackNumber)
+        const restoreExplicit = change.targetExplicit === true &&
+          !metadata.some(isRecorderExplicitTargetMetadata)
 
-        if (existingTargetIndex === undefined && targetIndex !== undefined) {
-          result = setRecorderTokenTarget(result, round, index, targetIndex)
+        if (targetIndex !== undefined && (existingTargetIndex === undefined || restoreExplicit)) {
+          result = setRecorderTokenTarget(result, round, index, targetIndex, change.targetExplicit)
           currentEntry = result[roundKey]?.[index] ?? currentEntry
         }
 

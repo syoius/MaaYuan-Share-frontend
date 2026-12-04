@@ -2,15 +2,17 @@ import {
   Button,
   ButtonGroup,
   Card,
+  Collapse,
   NonIdealState,
   Tag,
 } from '@blueprintjs/core'
 
 import { useAtomValue } from 'jotai'
-import { FC, type ReactNode, useMemo, useState } from 'react'
+import { FC, type ReactNode, useId, useMemo, useState } from 'react'
 
 import { languageAtom, useTranslation } from '../../i18n/i18n'
 import type { Language } from '../../i18n/i18n'
+import type { CopilotDocV1 } from '../../models/copilot.schema'
 import { Operation } from '../../models/operation'
 import { getLocalizedOperatorName } from '../../models/operator'
 import { useCurrentSize } from '../../utils/useCurrenSize'
@@ -27,6 +29,12 @@ import {
 } from '../editor2/action/tokenUtils'
 import { simingActionsToRoundActions } from '../editor2/siming-export'
 import {
+  SIMING_CUSTOM_DELAY_NODE,
+  SIMING_SLOT_DELAY_ACTIONS,
+  normalizeSimingSlotExtraDelays,
+  readSimingDelaySettings,
+} from '../editor2/siming/constants'
+import {
   getRecorderAttackNumber,
   getRecorderMetaTargetIndex,
 } from '../editor2/action/recorderMeta'
@@ -34,6 +42,7 @@ import {
 interface ActionSequenceViewerProps {
   operation: Operation
   shareImage?: ReactNode
+  isOpen?: boolean
 }
 
 type EditorAction = import('../editor2/editor-state').EditorAction
@@ -67,7 +76,30 @@ const BASIC_ACTION_SUMMARY_MAP: Record<BasicActionSymbol, string> = {
 export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
   operation,
   shareImage,
+  isOpen = true,
 }) => {
+  const simingActions = operation.parsedContent.simingActions
+  const hasDelaySummary = Boolean(simingActions?.[SIMING_CUSTOM_DELAY_NODE])
+
+  return (
+    <>
+      <Collapse isOpen={isOpen}>
+        <ActionSequenceContent
+          operation={operation}
+          shareImage={shareImage}
+          hasDelaySummary={hasDelaySummary}
+        />
+      </Collapse>
+      {simingActions && hasDelaySummary && <SimingDelaySummary actions={simingActions} />}
+    </>
+  )
+}
+
+const ActionSequenceContent: FC<{
+  operation: Operation
+  shareImage?: ReactNode
+  hasDelaySummary: boolean
+}> = ({ operation, shareImage, hasDelaySummary }) => {
   const t = useTranslation()
   const language = useAtomValue(languageAtom)
   // 移动端默认用 flow 卡片视图，避免类表格视图首屏即横向滚动（audit t3 #2）
@@ -190,7 +222,7 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
               <table className="min-w-full border-collapse">
                 <thead>
                   <tr className="bg-white dark:bg-slate-800/60">
-                    <th className="w-[140px] align-top border border-gray-200 dark:border-gray-600 px-3 py-2 text-left text-sm font-semibold">
+                    <th scope="col" className="w-px whitespace-nowrap align-top border border-gray-200 dark:border-gray-600 px-2 py-2 text-center text-sm font-semibold lg:w-[140px] lg:px-3 lg:text-left">
                       {roundHeaderText}
                     </th>
                     {slotsToRender.map((slotKey) => {
@@ -252,13 +284,16 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
                       key={row.round}
                       className="bg-white dark:bg-slate-800/60"
                     >
-                      <th className="w-[140px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-left">
-                        <div className="text-sm font-semibold">
+                      <th scope="row" className="align-top border border-gray-200 dark:border-gray-600 px-2 py-3 text-center lg:px-3 lg:text-left">
+                        <span className="whitespace-nowrap text-sm font-semibold lg:hidden">
+                          {row.round}
+                        </span>
+                        <div className="hidden text-sm font-semibold lg:block">
                           {t.components.viewer.OperationViewer.round_title({
                             round: row.round,
                           })}
                         </div>
-                        <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        <div className="mt-1 hidden text-xs text-gray-500 dark:text-gray-400 lg:block">
                           {t.components.viewer.OperationViewer.round_action_count(
                             {
                               count: row.tokens.length,
@@ -271,30 +306,10 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
                         return (
                           <td
                             key={`${row.round}-${slotKey}`}
-                            className="w-[180px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-center"
+                            className="w-[180px] align-top border border-gray-200 dark:border-gray-600 px-1 py-2 text-center lg:px-3 lg:py-3"
                           >
                             {slotTokens.length > 0 ? (
-                              <div className="flex flex-wrap gap-2 justify-center">
-                                {slotTokens.map((token) => {
-                                  const variant = resolveChipVariant(token.raw)
-                                  const summary = formatTokenSummary(
-                                    token.raw,
-                                    language,
-                                  )
-                                  return (
-                                    <div
-                                      key={token.key}
-                                      className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default"
-                                      data-variant={variant}
-                                      title={token.label}
-                                    >
-                                      <span className="truncate">
-                                        {`${token.order + 1}${summary}`}
-                                      </span>
-                                    </div>
-                                  )
-                                })}
-                              </div>
+                              <TableActionChips tokens={slotTokens} language={language} />
                             ) : (
                               <span className="text-xs text-gray-500 dark:text-gray-400">
                                 {noActionsText}
@@ -304,29 +319,9 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
                         )
                       })}
                       {hasOtherActions && (
-                        <td className="w-[200px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-center">
+                        <td className="w-[200px] align-top border border-gray-200 dark:border-gray-600 px-1 py-2 text-center lg:px-3 lg:py-3">
                           {row.others.length > 0 ? (
-                            <div className="flex flex-wrap gap-2 justify-center">
-                              {row.others.map((token) => {
-                                const variant = resolveChipVariant(token.raw)
-                                const summary = formatTokenSummary(
-                                  token.raw,
-                                  language,
-                                )
-                                return (
-                                  <div
-                                    key={token.key}
-                                    className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default"
-                                    data-variant={variant}
-                                    title={token.label}
-                                  >
-                                    <span className="truncate">
-                                      {`${token.order + 1}${summary}`}
-                                    </span>
-                                  </div>
-                                )
-                              })}
-                            </div>
+                            <TableActionChips tokens={row.others} language={language} />
                           ) : (
                             <span className="text-xs text-gray-500 dark:text-gray-400">
                               {noActionsText}
@@ -346,7 +341,7 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
   }
 
   return (
-    <div className="mt-2 flex flex-col pb-8 space-y-4">
+    <div className={`mt-2 flex flex-col space-y-4 ${hasDelaySummary ? '' : 'pb-8'}`}>
       <div className="flex flex-col gap-3">
         <div className="flex justify-end">
           <ButtonGroup minimal>
@@ -380,6 +375,156 @@ export const ActionSequenceViewer: FC<ActionSequenceViewerProps> = ({
           ? renderTableView()
           : rounds.map((round) => renderFlowRound(round))}
     </div>
+  )
+}
+
+const MOBILE_ACTION_PREVIEW_COUNT = 3
+
+function TableActionChips({
+  tokens,
+  language,
+}: {
+  tokens: DisplayToken[]
+  language: Language
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const remainingId = useId()
+  const preview = tokens.slice(0, MOBILE_ACTION_PREVIEW_COUNT)
+  const remaining = tokens.slice(MOBILE_ACTION_PREVIEW_COUNT)
+  const expandLabel = language === 'zh_tw'
+    ? `展開其餘 ${remaining.length} 個動作`
+    : `展开其余 ${remaining.length} 个动作`
+
+  return (
+    <div className="flex flex-wrap justify-center gap-1 lg:gap-2">
+      {preview.map((token) => (
+        <TableActionChip key={token.key} token={token} language={language} />
+      ))}
+      {remaining.length > 0 && (
+        <>
+          <div id={remainingId} className={expanded ? 'contents' : 'hidden lg:contents'}>
+            {remaining.map((token) => (
+              <TableActionChip key={token.key} token={token} language={language} />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="w-full rounded py-1 text-xs text-slate-600 hover:underline dark:text-slate-300 lg:hidden"
+            aria-controls={remainingId}
+            aria-expanded={expanded}
+            aria-label={expanded ? '收起' : expandLabel}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? '收起' : `+${remaining.length}`}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function TableActionChip({
+  token,
+  language,
+}: {
+  token: DisplayToken
+  language: Language
+}) {
+  const summary = formatTokenSummary(token.raw, language)
+  const compactSummary = formatTokenSummary(token.raw, language, 'compact')
+
+  return (
+    <div
+      className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default max-lg:!rounded-lg max-lg:!px-1 max-lg:!py-1"
+      data-variant={resolveChipVariant(token.raw)}
+      title={token.label}
+    >
+      <span className="truncate">
+        {token.order + 1}
+        {summary === compactSummary ? summary : (
+          <>
+            <span className="lg:hidden">{compactSummary}</span>
+            <span className="hidden lg:inline">{summary}</span>
+          </>
+        )}
+      </span>
+    </div>
+  )
+}
+
+function SimingDelaySummary({ actions }: { actions: CopilotDocV1.SimingActionMap }) {
+  const t = useTranslation()
+  const delayNode = actions[SIMING_CUSTOM_DELAY_NODE]
+  if (!delayNode) {
+    return null
+  }
+
+  const labels = t.components.editor2.InfoEditor
+  const actionLabels = {
+    attack: labels.siming_delay_attack,
+    ultimate: labels.siming_delay_ultimate,
+    defense: labels.siming_delay_defense,
+    roundStart: labels.siming_delay_round_start,
+  }
+  const { delays, roundStartOverrides } = readSimingDelaySettings(actions)
+  const slotDelays = normalizeSimingSlotExtraDelays(delayNode.slotExtraDelays ?? delayNode.slot_extra_delays)
+  const slotsWithDelays = SLOT_KEYS.filter((slot) =>
+    SIMING_SLOT_DELAY_ACTIONS.some((action) => slotDelays[slot]?.[action]),
+  )
+
+  return (
+    <section className="mt-4 space-y-2 pb-8 text-sm text-[#838d9c] dark:text-[#7e8da3]">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h4 className="w-16 shrink-0 text-sm font-normal text-slate-500 dark:text-slate-400">
+          {labels.siming_settings}
+        </h4>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1">
+          {([...SIMING_SLOT_DELAY_ACTIONS, 'roundStart'] as const).map((action) => (
+            <div key={action} className="flex items-baseline gap-2 whitespace-nowrap">
+              <dt>{actionLabels[action]}</dt>
+              <dd>{delays[action] / 1000} s</dd>
+            </div>
+          ))}
+        </dl>
+        {Object.keys(roundStartOverrides).length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {Object.entries(roundStartOverrides).map(([round, delay]) => (
+              <li key={round}>
+                {t.components.viewer.OperationViewer.round_title({ round: Number(round) })} {labels.siming_delay_round_start} {delay / 1000} s
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {slotsWithDelays.length > 0 && (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h5 className="w-16 shrink-0 text-sm font-normal">
+            {t.components.viewer.OperationViewer.action_slot_extra_delay}
+          </h5>
+          <ul className="flex flex-col divide-y divide-slate-200 dark:divide-slate-700 sm:flex-row sm:flex-wrap sm:gap-y-1 sm:divide-x sm:divide-y-0">
+            {slotsWithDelays.map((slot) => {
+              const rule = slotDelays[slot]
+              return (
+                <li key={slot} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-0.5 sm:px-3 sm:first:pl-0">
+                  <span>{slot}{labels.siming_delay_slot}</span>
+                  {SIMING_SLOT_DELAY_ACTIONS.map((action) => {
+                    const delay = rule?.[action]
+                    return delay ? (
+                      <span key={action} className="whitespace-nowrap">
+                        {actionLabels[action]} +{delay / 1000} s
+                      </span>
+                    ) : null
+                  })}
+                  <span className="break-all text-xs">
+                    {rule?.rounds ? `${labels.siming_delay_rounds} ${rule.rounds}` : labels.siming_delay_all_rounds}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -653,6 +798,7 @@ export function groupTokensForTable(
 export function formatTokenSummary(
   rawToken: string,
   language: Language,
+  style: 'default' | 'compact' = 'default',
 ): string {
   const token = rawToken.trim()
   if (!token) {
@@ -676,14 +822,20 @@ export function formatTokenSummary(
 
     if (payload.startsWith('等待:')) {
       const wait = payload.split(':')[1] ?? ''
+      const waitMs = Number(wait)
+      if (style === 'compact' && wait !== '' && Number.isSafeInteger(waitMs) && waitMs >= 0) {
+        return waitMs >= 1000 ? `等${waitMs / 1000}s` : `等${waitMs}ms`
+      }
       const base = `等待 ${wait}ms`
       return language === 'zh_tw' ? convertToTraditional(base) : base
     }
 
     if (payload === '左侧目标') {
+      if (style === 'compact') return '切左'
       return language === 'zh_tw' ? '切換左側目標' : '切换左侧目标'
     }
     if (payload === '右侧目标') {
+      if (style === 'compact') return '切右'
       return language === 'zh_tw' ? '切換右側目標' : '切换右侧目标'
     }
     if (payload === '吕布' || payload === '吕布·切换形态') {

@@ -68,7 +68,7 @@ export const OperatorSidebarInInfo: FC<OperatorSidebarInInfoProps> = ({ classNam
       <Button
         large
         icon={open ? "cross" : "people"}
-        className={clsx("z-40", className)}
+        className={className}
         onClick={toggle}
         text={triggerText}
         aria-expanded={open}

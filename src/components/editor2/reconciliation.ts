@@ -9,7 +9,14 @@ import { FavOperator, favOperatorAtom } from "../../store/useFavOperators";
 import { snakeCaseKeysUnicode } from "../../utils/object";
 import { roundActionsToEditorActions } from "./action/roundMapping";
 import { simingActionsToRoundActions } from "./siming-export";
-import { DEFAULT_SIMING_ACTION_DELAYS, SimingActionDelays } from "./siming/constants";
+import {
+  DEFAULT_SIMING_ACTION_DELAYS,
+  SIMING_CUSTOM_DELAY_NODE,
+  normalizeSimingRoundStartDelay,
+  normalizeSimingSlotExtraDelays,
+  readSimingDelaySettings,
+  simingDetectionRound,
+} from "./siming/constants";
 import {
   EditorAction,
   EditorOperation,
@@ -160,7 +167,16 @@ export function toEditorOperation(source: CopilotOperationLoose): EditorOperatio
       hydrated.stageName = maybeLevel;
     }
   }
-  hydrated.simingActionDelays = extractSimingActionDelays(simingActions);
+  const delayNode = simingActions?.[SIMING_CUSTOM_DELAY_NODE];
+  const { delays, roundStartOverrides } = readSimingDelaySettings(simingActions);
+  hydrated.simingActionDelays = delays;
+  if (Object.keys(roundStartOverrides).length > 0) {
+    hydrated.simingRoundStartOverrides = roundStartOverrides;
+  }
+  const slotDelays = normalizeSimingSlotExtraDelays(delayNode?.slotExtraDelays);
+  if (Object.keys(slotDelays).length > 0) {
+    hydrated.simingSlotExtraDelays = slotDelays;
+  }
   if (simingEditorActions) {
     hydrated.actions = simingEditorActions;
   }
@@ -173,7 +189,37 @@ export function toEditorOperation(source: CopilotOperationLoose): EditorOperatio
 export function toMaaOperation(operation: EditorOperation): CopilotOperationLoose {
   operation = JSON.parse(JSON.stringify(operation));
   const dehydrated = dehydrateOperation(operation);
-  const { simingActionDelays: _simingActionDelays, ...restDehydrated } = dehydrated;
+  const { simingActionDelays, simingRoundStartOverrides, simingSlotExtraDelays, ...restDehydrated } = dehydrated;
+  const delays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...simingActionDelays };
+  const roundStart = normalizeSimingRoundStartDelay(delays.roundStart);
+  const slotDelays = normalizeSimingSlotExtraDelays(simingSlotExtraDelays);
+  const hasSlotDelays = Object.keys(slotDelays).length > 0;
+  const previousDelayNode = restDehydrated.simingActions?.[SIMING_CUSTOM_DELAY_NODE];
+  if (previousDelayNode || hasSlotDelays || roundStart !== DEFAULT_SIMING_ACTION_DELAYS.roundStart) {
+    const delayNode: Record<string, unknown> = {
+      ...previousDelayNode,
+      attackDelay: String(delays.attack),
+      ultDelay: String(delays.ultimate),
+      defenseDelay: String(delays.defense),
+      roundStartDelay: String(roundStart),
+    };
+    delete delayNode.slotExtraDelays;
+    delete delayNode.slot_extra_delays;
+    if (hasSlotDelays) {
+      delayNode.slotExtraDelays = slotDelays;
+    }
+    restDehydrated.simingActions = {
+      ...restDehydrated.simingActions,
+      [SIMING_CUSTOM_DELAY_NODE]: delayNode,
+    };
+  }
+  for (const [key, node] of Object.entries(restDehydrated.simingActions ?? {})) {
+    const round = simingDetectionRound(key);
+    if (round && node) {
+      delete node.post_delay;
+      node.postDelay = simingRoundStartOverrides?.[round] ?? roundStart;
+    }
+  }
   const converted = {
     ...restDehydrated,
     actions: dehydrated.actions.map((action, index, actions) => {
@@ -183,6 +229,7 @@ export function toMaaOperation(operation: EditorOperation): CopilotOperationLoos
         intermediatePreDelay,
         intermediatePostDelay,
         recorderTargetIndex: _recorderTargetIndex,
+        recorderTargetExplicit: _recorderTargetExplicit,
         recorderAutomaticTargetSwitch: _recorderAutomaticTargetSwitch,
         recorderDeadTargetIndices: _recorderDeadTargetIndices,
         recorderDeadTargetFallbacks: _recorderDeadTargetFallbacks,
@@ -227,41 +274,4 @@ export function toMaaOperation(operation: EditorOperation): CopilotOperationLoos
   return snakeCaseKeysUnicode(converted, {
     deep: true,
   }) as unknown as CopilotOperationLoose;
-}
-
-function extractSimingActionDelays(
-  simingActions: CopilotDocV1.SimingActionMap | undefined,
-): SimingActionDelays {
-  const defaults = { ...DEFAULT_SIMING_ACTION_DELAYS };
-  if (!simingActions) {
-    return defaults;
-  }
-
-  const raw = simingActions["抄作业自定义延时"];
-  if (!raw || typeof raw !== "object") {
-    return defaults;
-  }
-
-  const normalize = (value: unknown, fallback: number) => {
-    const numberLike = typeof value === "string" ? Number(value) : Number(value);
-    const normalized =
-      Number.isFinite(numberLike) && numberLike >= 0 ? Math.round(numberLike) : fallback;
-    return normalized;
-  };
-
-  const record = raw as Record<string, unknown>;
-  const read = (keys: string[], fallback: number) => {
-    for (const key of keys) {
-      if (key in record) {
-        return normalize(record[key], fallback);
-      }
-    }
-    return fallback;
-  };
-
-  return {
-    attack: read(["attack_delay", "attackDelay"], defaults.attack),
-    ultimate: read(["ult_delay", "ultimate_delay", "ultDelay"], defaults.ultimate),
-    defense: read(["defense_delay", "defence_delay", "defenseDelay"], defaults.defense),
-  };
 }

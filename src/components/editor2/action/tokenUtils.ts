@@ -27,15 +27,25 @@ export interface TokenEntry {
   index: number;
 }
 
+export function parseBasicActionToken(rawToken: string) {
+  const match = rawToken.trim().match(/^([1-5])([普大下]|sp)$/);
+  return match ? { slot: match[1] as SlotKey, symbol: match[2] as BasicActionSymbol } : null;
+}
+
+export function parseSlotRestartToken(rawToken: string) {
+  const match = rawToken.trim().match(/^重开:检测([1-5])号位(阵亡|退场|鹦鹉|龙气)$/);
+  return match ? { slot: match[1] as SlotKey, condition: match[2] } : null;
+}
+
 export function extractSlotFromToken(rawToken: string): SlotKey | null {
   const token = rawToken.trim();
   if (!token) {
     return null;
   }
 
-  const baseMatch = token.match(/^([1-5])([普大下]|sp)$/);
-  if (baseMatch) {
-    return baseMatch[1] as SlotKey;
+  const basicAction = parseBasicActionToken(token);
+  if (basicAction) {
+    return basicAction.slot;
   }
 
   if (token.startsWith("额外:")) {
@@ -48,16 +58,7 @@ export function extractSlotFromToken(rawToken: string): SlotKey | null {
     return null;
   }
 
-  if (token.startsWith("重开:检测")) {
-    const detectionMatch = token.match(
-      /^重开:检测([1-5])号位(?:阵亡|退场|鹦鹉|龙气)$/,
-    );
-    if (detectionMatch) {
-      return detectionMatch[1] as SlotKey;
-    }
-  }
-
-  return null;
+  return parseSlotRestartToken(token)?.slot ?? null;
 }
 
 export function groupTokensBySlot(actions: string[][]): {
@@ -240,10 +241,9 @@ export function resolveChipVariant(rawToken: string): ChipVariant {
     return "neutral";
   }
 
-  const baseMatch = token.match(/^([1-5])([普大下]|sp)$/);
-  if (baseMatch) {
-    const symbol = baseMatch[2] as BasicActionSymbol;
-    return BASIC_ACTION_VARIANTS[symbol];
+  const basicAction = parseBasicActionToken(token);
+  if (basicAction) {
+    return BASIC_ACTION_VARIANTS[basicAction.symbol];
   }
 
   if (token.startsWith("额外:")) {
