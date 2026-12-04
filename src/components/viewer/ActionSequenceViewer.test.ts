@@ -131,6 +131,50 @@ describe('action sequence viewer share image mode', () => {
     expect(container.textContent).not.toContain('司命设置')
   })
 
+  it('lets narrow table cells expand extra actions without grouping them', async () => {
+    const operation = createOperation()
+    operation.parsedContent.actions = [
+      '额外:等待:1000',
+      '额外:等待:1000',
+      '额外:等待:2000',
+      '额外:等待:1000',
+      '1普',
+      '额外:等待:1000',
+      '1普',
+    ].map((token, index) => ({
+      doc: `第1回合·动作${index + 1} [${token}]`,
+      type: CopilotDocV1.Type.Output,
+    }))
+
+    await act(async () =>
+      root.render(createElement(ActionSequenceViewer, { operation, isOpen: true })),
+    )
+    const tableButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === '类表格视图',
+    )
+    await act(async () => tableButton?.click())
+
+    const toggle = container.querySelector<HTMLButtonElement>('tbody button[aria-expanded]')!
+    const remaining = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    const chips = Array.from(container.querySelectorAll('tbody .editor-round-chip'))
+    expect(chips.map((chip) => chip.firstElementChild?.firstChild?.textContent)).toEqual([
+      '1', '2', '3', '4', '5', '6', '7',
+    ])
+    expect(toggle.textContent).toBe('+4')
+    expect(toggle.classList.contains('lg:hidden')).toBe(true)
+    expect(remaining.classList.contains('hidden')).toBe(true)
+    expect(remaining.classList.contains('lg:contents')).toBe(true)
+
+    await act(async () => toggle.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(remaining.classList.contains('hidden')).toBe(false)
+    expect(remaining.querySelectorAll('.editor-round-chip')).toHaveLength(4)
+
+    await act(async () => toggle.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(remaining.classList.contains('hidden')).toBe(true)
+  })
+
   it('keeps saved SiMing delays visible when collapsed and below the expanded action list', async () => {
     const operation = createOperation()
     operation.parsedContent.actions = undefined

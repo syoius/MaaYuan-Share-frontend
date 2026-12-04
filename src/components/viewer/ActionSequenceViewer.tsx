@@ -8,7 +8,7 @@ import {
 } from '@blueprintjs/core'
 
 import { useAtomValue } from 'jotai'
-import { FC, type ReactNode, useMemo, useState } from 'react'
+import { FC, type ReactNode, useId, useMemo, useState } from 'react'
 
 import { languageAtom, useTranslation } from '../../i18n/i18n'
 import type { Language } from '../../i18n/i18n'
@@ -222,7 +222,7 @@ const ActionSequenceContent: FC<{
               <table className="min-w-full border-collapse">
                 <thead>
                   <tr className="bg-white dark:bg-slate-800/60">
-                    <th className="w-[140px] align-top border border-gray-200 dark:border-gray-600 px-3 py-2 text-left text-sm font-semibold">
+                    <th scope="col" className="w-px whitespace-nowrap align-top border border-gray-200 dark:border-gray-600 px-2 py-2 text-center text-sm font-semibold lg:w-[140px] lg:px-3 lg:text-left">
                       {roundHeaderText}
                     </th>
                     {slotsToRender.map((slotKey) => {
@@ -284,13 +284,16 @@ const ActionSequenceContent: FC<{
                       key={row.round}
                       className="bg-white dark:bg-slate-800/60"
                     >
-                      <th className="w-[140px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-left">
-                        <div className="text-sm font-semibold">
+                      <th scope="row" className="align-top border border-gray-200 dark:border-gray-600 px-2 py-3 text-center lg:px-3 lg:text-left">
+                        <span className="whitespace-nowrap text-sm font-semibold lg:hidden">
+                          {row.round}
+                        </span>
+                        <div className="hidden text-sm font-semibold lg:block">
                           {t.components.viewer.OperationViewer.round_title({
                             round: row.round,
                           })}
                         </div>
-                        <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        <div className="mt-1 hidden text-xs text-gray-500 dark:text-gray-400 lg:block">
                           {t.components.viewer.OperationViewer.round_action_count(
                             {
                               count: row.tokens.length,
@@ -303,30 +306,10 @@ const ActionSequenceContent: FC<{
                         return (
                           <td
                             key={`${row.round}-${slotKey}`}
-                            className="w-[180px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-center"
+                            className="w-[180px] align-top border border-gray-200 dark:border-gray-600 px-1 py-2 text-center lg:px-3 lg:py-3"
                           >
                             {slotTokens.length > 0 ? (
-                              <div className="flex flex-wrap gap-2 justify-center">
-                                {slotTokens.map((token) => {
-                                  const variant = resolveChipVariant(token.raw)
-                                  const summary = formatTokenSummary(
-                                    token.raw,
-                                    language,
-                                  )
-                                  return (
-                                    <div
-                                      key={token.key}
-                                      className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default"
-                                      data-variant={variant}
-                                      title={token.label}
-                                    >
-                                      <span className="truncate">
-                                        {`${token.order + 1}${summary}`}
-                                      </span>
-                                    </div>
-                                  )
-                                })}
-                              </div>
+                              <TableActionChips tokens={slotTokens} language={language} />
                             ) : (
                               <span className="text-xs text-gray-500 dark:text-gray-400">
                                 {noActionsText}
@@ -336,29 +319,9 @@ const ActionSequenceContent: FC<{
                         )
                       })}
                       {hasOtherActions && (
-                        <td className="w-[200px] align-top border border-gray-200 dark:border-gray-600 px-3 py-3 text-center">
+                        <td className="w-[200px] align-top border border-gray-200 dark:border-gray-600 px-1 py-2 text-center lg:px-3 lg:py-3">
                           {row.others.length > 0 ? (
-                            <div className="flex flex-wrap gap-2 justify-center">
-                              {row.others.map((token) => {
-                                const variant = resolveChipVariant(token.raw)
-                                const summary = formatTokenSummary(
-                                  token.raw,
-                                  language,
-                                )
-                                return (
-                                  <div
-                                    key={token.key}
-                                    className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default"
-                                    data-variant={variant}
-                                    title={token.label}
-                                  >
-                                    <span className="truncate">
-                                      {`${token.order + 1}${summary}`}
-                                    </span>
-                                  </div>
-                                )
-                              })}
-                            </div>
+                            <TableActionChips tokens={row.others} language={language} />
                           ) : (
                             <span className="text-xs text-gray-500 dark:text-gray-400">
                               {noActionsText}
@@ -411,6 +374,80 @@ const ActionSequenceContent: FC<{
         : viewMode === 'table'
           ? renderTableView()
           : rounds.map((round) => renderFlowRound(round))}
+    </div>
+  )
+}
+
+const MOBILE_ACTION_PREVIEW_COUNT = 3
+
+function TableActionChips({
+  tokens,
+  language,
+}: {
+  tokens: DisplayToken[]
+  language: Language
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const remainingId = useId()
+  const preview = tokens.slice(0, MOBILE_ACTION_PREVIEW_COUNT)
+  const remaining = tokens.slice(MOBILE_ACTION_PREVIEW_COUNT)
+  const expandLabel = language === 'zh_tw'
+    ? `展開其餘 ${remaining.length} 個動作`
+    : `展开其余 ${remaining.length} 个动作`
+
+  return (
+    <div className="flex flex-wrap justify-center gap-1 lg:gap-2">
+      {preview.map((token) => (
+        <TableActionChip key={token.key} token={token} language={language} />
+      ))}
+      {remaining.length > 0 && (
+        <>
+          <div id={remainingId} className={expanded ? 'contents' : 'hidden lg:contents'}>
+            {remaining.map((token) => (
+              <TableActionChip key={token.key} token={token} language={language} />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="w-full rounded py-1 text-xs text-slate-600 hover:underline dark:text-slate-300 lg:hidden"
+            aria-controls={remainingId}
+            aria-expanded={expanded}
+            aria-label={expanded ? '收起' : expandLabel}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? '收起' : `+${remaining.length}`}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function TableActionChip({
+  token,
+  language,
+}: {
+  token: DisplayToken
+  language: Language
+}) {
+  const summary = formatTokenSummary(token.raw, language)
+  const compactSummary = formatTokenSummary(token.raw, language, 'compact')
+
+  return (
+    <div
+      className="editor-round-chip text-xs sm:text-sm font-medium select-none whitespace-nowrap cursor-default max-lg:!rounded-lg max-lg:!px-1 max-lg:!py-1"
+      data-variant={resolveChipVariant(token.raw)}
+      title={token.label}
+    >
+      <span className="truncate">
+        {token.order + 1}
+        {summary === compactSummary ? summary : (
+          <>
+            <span className="lg:hidden">{compactSummary}</span>
+            <span className="hidden lg:inline">{summary}</span>
+          </>
+        )}
+      </span>
     </div>
   )
 }
@@ -761,6 +798,7 @@ export function groupTokensForTable(
 export function formatTokenSummary(
   rawToken: string,
   language: Language,
+  style: 'default' | 'compact' = 'default',
 ): string {
   const token = rawToken.trim()
   if (!token) {
@@ -784,14 +822,20 @@ export function formatTokenSummary(
 
     if (payload.startsWith('等待:')) {
       const wait = payload.split(':')[1] ?? ''
+      const waitMs = Number(wait)
+      if (style === 'compact' && wait !== '' && Number.isSafeInteger(waitMs) && waitMs >= 0) {
+        return waitMs >= 1000 ? `等${waitMs / 1000}s` : `等${waitMs}ms`
+      }
       const base = `等待 ${wait}ms`
       return language === 'zh_tw' ? convertToTraditional(base) : base
     }
 
     if (payload === '左侧目标') {
+      if (style === 'compact') return '切左'
       return language === 'zh_tw' ? '切換左側目標' : '切换左侧目标'
     }
     if (payload === '右侧目标') {
+      if (style === 'compact') return '切右'
       return language === 'zh_tw' ? '切換右側目標' : '切换右侧目标'
     }
     if (payload === '吕布' || payload === '吕布·切换形态') {
