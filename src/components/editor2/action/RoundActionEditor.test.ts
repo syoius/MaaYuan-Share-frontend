@@ -509,6 +509,7 @@ it("edits a wait in place from either view and accepts zero or a custom duration
     const form = document.querySelector<HTMLFormElement>('form[aria-label="编辑等待时间"]')!;
     const input = form.querySelector("input")!;
     expect(input.value).toBe(previous);
+    expect(document.activeElement).not.toBe(input);
     if (previous === "1000") {
       await act(async () => {
         input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 10 }));

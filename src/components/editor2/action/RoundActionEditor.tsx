@@ -15,7 +15,7 @@ import { SortableContext, arrayMove } from "@dnd-kit/sortable";
 import clsx from "clsx";
 import { useAtomValue } from "jotai";
 import isEqual from "lodash-es/isEqual";
-import { FC, type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FC, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppToaster } from "../../Toaster";
 import { Droppable, Sortable } from "../../dnd";
@@ -82,6 +82,8 @@ interface RoundFormState {
 const SLOT_OPTIONS = [...SLOT_KEYS];
 const ROUND_ACTION_BUTTON_CLASS =
   "!inline-grid h-6 w-7 shrink-0 !place-items-center !p-0 !text-center [&_.bp4-button-text]:!m-0 [&_.bp4-button-text]:!leading-none";
+const TABLE_ACTION_CHIP_CLASS =
+  "text-xs sm:text-sm max-md:shrink-0 max-md:!rounded-lg max-md:![--chip-padding-x:0.375rem] max-md:![--chip-padding-y:0.125rem]";
 const BASIC_ACTION_OPTIONS = [
   { value: "普", label: "A", menuLabel: "普攻 A" },
   { value: "大", label: "↑", menuLabel: "大招 ↑" },
@@ -378,6 +380,7 @@ const RoundChip: FC<RoundChipProps> = ({
   const canEditRestart = slotRestart !== null && onReplaceToken !== undefined;
   const [waitEditorOpen, setWaitEditorOpen] = useState(false);
   const [waitDraft, setWaitDraft] = useState("");
+  const waitInputRef = useRef<HTMLInputElement>(null);
   const validWait = /^\d+$/.test(waitDraft) && Number.isSafeInteger(Number(waitDraft));
   const isTargetSwitch = onStartInsertion !== undefined && isRecorderTargetSwitchToken(token ?? "");
   const hasQuickControls = canEdit || isTargetSwitch;
@@ -421,6 +424,13 @@ const RoundChip: FC<RoundChipProps> = ({
             placement="bottom-start"
             targetProps={{ className: "!inline-flex" }}
             isOpen={canEditWait ? waitEditorOpen : undefined}
+            autoFocus={canEditWait ? false : undefined}
+            onOpened={canEditWait ? () => {
+              if (window.matchMedia?.("(min-width: 768px)")?.matches) {
+                waitInputRef.current?.focus({ preventScroll: true });
+                waitInputRef.current?.select();
+              }
+            } : undefined}
             onInteraction={
               canEditWait
                 ? (open) => {
@@ -445,15 +455,15 @@ const RoundChip: FC<RoundChipProps> = ({
                 }}
               >
                 <InputGroup
-                  autoFocus
+                  inputRef={waitInputRef}
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   step={1000}
-                  className="w-24"
+                  className="w-24 max-md:[&_.bp4-input]:!text-base"
                   aria-label="等待时间（毫秒）"
                   value={waitDraft}
                   onChange={(event) => setWaitDraft(event.currentTarget.value)}
-                  onFocus={(event) => event.currentTarget.select()}
                 />
                 <span className="text-xs">毫秒</span>
                 <Button type="submit" small className="!font-normal" disabled={!validWait}>
@@ -1456,8 +1466,11 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
     </HTMLSelect>
   );
 
-  const renderActionControls = (roundKey: string, form: RoundFormState) => (
-    <div id={`round-action-controls-${roundKey}`} className="flex flex-wrap items-stretch gap-4">
+  const renderActionControls = (roundKey: string, form: RoundFormState, compact = false) => (
+    <div
+      id={`round-action-controls-${roundKey}`}
+      className={clsx("flex flex-wrap items-stretch gap-x-4", compact ? "gap-y-2 md:gap-y-4" : "gap-y-4")}
+    >
       {activeInsertion?.roundKey === roundKey && (
         <div className="flex basis-full items-center gap-2">
           <span role="status" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-sm font-normal leading-none">
@@ -1521,13 +1534,12 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
           <div className="flex grow items-center gap-1.5 sm:gap-2">
             <HTMLSelect
               aria-label="基础动作号位"
-              className="[&_select]:!px-6 [&_select]:!text-center"
               value={form.slot}
               onChange={(e) => updateForm(roundKey, { slot: e.currentTarget.value })}
             >
               {SLOT_OPTIONS.map((value) => (
                 <option key={value} value={value}>
-                  {value} 号位
+                  {value}号位
                 </option>
               ))}
             </HTMLSelect>
@@ -1835,7 +1847,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                     className="list-none"
                   >
                     {({ attributes, listeners }) => (
-                      <Card className="card-shadow-subtle space-y-4 !p-4">
+                      <Card className="card-shadow-subtle space-y-3 !p-3 md:space-y-4 md:!p-4">
                         <div className="flex items-center justify-between">
                           <div
                             className="flex items-center gap-2 cursor-move select-none text-sm"
@@ -1862,18 +1874,20 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                           </Button>
                         </div>
 
-                        <div className="space-y-4">
+                        <div className="space-y-3 md:space-y-4">
                           <div className="overflow-x-auto">
-                            <div className="flex gap-4 min-w-max">
+                            <div className="flex min-w-max gap-2 md:gap-4">
                               {slotsToRender.map((slot) => {
                                 const slotNumber = Number(slot);
                                 const spy = slotAssignments?.[slotNumber];
                                 const tokensForSlot = slotMap[slot] ?? [];
                                 const isActive = form.slot === slot;
+                                const slotName = spy?.name ?? `密探 ${slot}`;
                                 return (
                                   <div
                                     key={slot}
                                     role="button"
+                                    aria-pressed={isActive}
                                     tabIndex={0}
                                     onClick={() => handleSelectSpy(roundKey, slot)}
                                     onKeyDown={(e) => {
@@ -1883,19 +1897,19 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                       }
                                     }}
                                     className={clsx(
-                                      "min-w-[180px] rounded-md border p-3 cursor-pointer select-none transition-colors",
+                                      "rounded-md border p-2 cursor-pointer select-none transition-colors max-md:w-max max-md:shrink-0 md:min-w-[180px] md:p-3",
                                       isActive
                                         ? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-500/10"
                                         : "border-gray-200 dark:border-gray-600 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:border-blue-400/30",
                                     )}
                                   >
-                                    <div className="text-sm font-semibold">
-                                      {spy?.name ?? `密探 ${slot}`}
+                                    <div className="min-w-0 text-sm font-semibold max-md:truncate" title={slotName}>
+                                      {slotName}
                                     </div>
-                                    <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                                    <div className="mt-0.5 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
                                       {slot} 号位
                                     </div>
-                                    <div className="mt-2 flex flex-wrap gap-2">
+                                    <div className="mt-1.5 flex gap-1 md:mt-2 md:flex-wrap md:gap-2">
                                       {tokensForSlot.length > 0 ? (
                                         tokensForSlot.map((entry) => {
                                           const summaryLabel = `${entry.index + 1}${formatTokenSummary(entry.token)}`;
@@ -1918,7 +1932,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                               onRemove={() =>
                                                 handleRemoveToken(roundKey, entry.index)
                                               }
-                                              className="text-xs sm:text-sm"
+                                              className={TABLE_ACTION_CHIP_CLASS}
                                             />
                                           );
                                         })
@@ -1935,7 +1949,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                           </div>
 
                           {(others.length > 0 || (errors?.length ?? 0) > 0) && (
-                            <div className="rounded-md border border-dashed border-gray-200 dark:border-gray-600 p-3">
+                            <div className="rounded-md border border-dashed border-gray-200 dark:border-gray-600 p-2 md:p-3">
                               {errors && errors.length > 0 && (
                                 <div className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">
                                   非法额外动作：
@@ -1951,7 +1965,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                               <div className="text-xs font-medium text-gray-600 dark:text-gray-300">
                                 其他动作
                               </div>
-                              <div className="mt-2 flex flex-wrap gap-2">
+                              <div className="mt-1.5 flex flex-wrap gap-1 md:mt-2 md:gap-2">
                                 {others.map((entry) => {
                                   const summaryLabel = `${entry.index + 1}${formatTokenSummary(entry.token)}`;
                                   return (
@@ -1971,7 +1985,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                                         activeInsertion?.roundKey === roundKey &&
                                         activeInsertion.index === entry.index
                                       }
-                                      className="text-xs sm:text-sm"
+                                      className={TABLE_ACTION_CHIP_CLASS}
                                     />
                                   );
                                 })}
@@ -1979,7 +1993,7 @@ export const ActionEditor: FC<ActionEditorProps> = ({ className }) => {
                             </div>
                           )}
 
-                          {renderActionControls(roundKey, form)}
+                          {renderActionControls(roundKey, form, true)}
                         </div>
                       </Card>
                     )}
