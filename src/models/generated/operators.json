@@ -13902,6 +13902,189 @@
           "desp": "若自身与自身顺位上下的密探存在且仅存在地、火属性的密探，则我方全体火属性密探的每1点地属性增伤转化为2点火属性增伤，我方全体地属性密探的每1点火属性增伤转化为2点地属性增伤"
         }
       ]
+    },
+    {
+      "id": "char_137_liuye",
+      "name": "刘晔",
+      "name_en": "刘晔",
+      "alias": "liuye ly “刘晔” 刘晔",
+      "alt_name": "刘晔",
+      "rarity": 5,
+      "prof": [
+        "阴"
+      ],
+      "subProf": [
+        "shenji"
+      ],
+      "games": [
+        "代号鸢"
+      ],
+      "discs": [
+        {
+          "ot_name": "巧诈",
+          "abbreviation": "巧诈",
+          "color": "金",
+          "desp": "【偃甲】工具不再随即发给队友，而是在下一名队友行动前发放"
+        },
+        {
+          "ot_name": "普攻伤害中幅增加",
+          "abbreviation": "普攻中",
+          "color": "紫",
+          "desp": "普攻的伤害系数增加10%"
+        },
+        {
+          "ot_name": "生命低时提升攻击",
+          "abbreviation": "生命低",
+          "color": "蓝",
+          "desp": "生命值低于50%时，自身攻击力提升10%"
+        },
+        {
+          "ot_name": "初始能量+2",
+          "abbreviation": "+2",
+          "color": "金",
+          "desp": "初始能量+2"
+        },
+        {
+          "ot_name": "明智权计",
+          "abbreviation": "明智",
+          "color": "金",
+          "desp": "自身发放的【偃甲】最大耐久度提升2点；重复获得相同【偃甲】时，使【偃甲】升级，效果翻倍（耐久度不变）"
+        },
+        {
+          "ot_name": "初始能量+1",
+          "abbreviation": "+1",
+          "color": "紫",
+          "desp": "初始能量+1"
+        },
+        {
+          "ot_name": "技能伤害中幅增加",
+          "abbreviation": "技能中",
+          "color": "紫",
+          "desp": "技能的伤害系数增加27%"
+        },
+        {
+          "ot_name": "爱加于己",
+          "abbreviation": "于己",
+          "color": "金",
+          "desp": "【偃甲】可以发给自己"
+        },
+        {
+          "ot_name": "察类明故",
+          "abbreviation": "明故",
+          "color": "金",
+          "desp": "战斗开始时，获得90层【天工】"
+        },
+        {
+          "ot_name": "生命高时提升攻击",
+          "abbreviation": "生命高",
+          "color": "蓝",
+          "desp": "生命值高于50%时，自身攻击力提升10%"
+        },
+        {
+          "ot_name": "普攻伤害小幅提升",
+          "abbreviation": "普攻小",
+          "color": "蓝",
+          "desp": "普攻的伤害系数增加5%"
+        },
+        {
+          "ot_name": "普攻伤害大幅提升",
+          "abbreviation": "普攻大",
+          "color": "金",
+          "desp": "普攻的伤害系数增加15%"
+        }
+      ]
+    },
+    {
+      "id": "char_138_yujin",
+      "name": "于禁",
+      "name_en": "于禁",
+      "alias": "yujin yj “于禁” 于禁",
+      "alt_name": "于禁",
+      "rarity": 5,
+      "prof": [
+        "阳",
+        "阴"
+      ],
+      "subProf": [
+        "pojun"
+      ],
+      "games": [
+        "代号鸢"
+      ],
+      "discs": [
+        {
+          "ot_name": "守御有余",
+          "abbreviation": "守御",
+          "color": "金",
+          "desp": "战斗开始时，若敌人只存在风属性或阴属性，则自身攻击力提升50%，阴属性增伤提升50，偃甲伤害提升50"
+        },
+        {
+          "ot_name": "生命低时提升攻击",
+          "abbreviation": "生命低",
+          "color": "蓝",
+          "desp": "生命值低于50%时，自身攻击力提升10%"
+        },
+        {
+          "ot_name": "初始能量+1",
+          "abbreviation": "+1",
+          "color": "紫",
+          "desp": "初始能量+1"
+        },
+        {
+          "ot_name": "普攻伤害大幅增加",
+          "abbreviation": "普攻大",
+          "color": "金",
+          "desp": "普攻的伤害系数增加15%"
+        },
+        {
+          "ot_name": "亟伤敌",
+          "abbreviation": "亟伤敌",
+          "color": "金",
+          "desp": "回合开始时，若敌人的数量小于或等于2，则自身每回合开始时，获得5层【轮齿】"
+        },
+        {
+          "ot_name": "普攻伤害中幅增加",
+          "abbreviation": "普攻中",
+          "color": "紫",
+          "desp": "普攻的伤害系数增加10%"
+        },
+        {
+          "ot_name": "技能伤害中幅增加",
+          "abbreviation": "技能中",
+          "color": "紫",
+          "desp": "技能的伤害系数增加27%"
+        },
+        {
+          "ot_name": "普攻技能伤害增加",
+          "abbreviation": "普技增",
+          "color": "紫",
+          "desp": "普攻增伤和技能增伤提升15"
+        },
+        {
+          "ot_name": "形之所奋",
+          "abbreviation": "形之",
+          "color": "金",
+          "desp": "回合开始时，自身每有1种【偃甲】，使我方全体偃甲伤害增伤提升20（1回合）"
+        },
+        {
+          "ot_name": "初始能量+2",
+          "abbreviation": "+2",
+          "color": "金",
+          "desp": "初始能量+2"
+        },
+        {
+          "ot_name": "普攻伤害小幅增加",
+          "abbreviation": "普攻小",
+          "color": "蓝",
+          "desp": "普攻的伤害系数增加5%"
+        },
+        {
+          "ot_name": "生命高时提升攻击",
+          "abbreviation": "生命高",
+          "color": "蓝",
+          "desp": "生命值高于50%时，自身攻击力提升10%"
+        }
+      ]
     }
   ],
   "PROFESSIONS": [
