@@ -36,7 +36,7 @@ export const SOCIAL_CONFIG = [
   },
   {
     icon: <BlueprintIcon icon="edit" className="mr-2" size={12} />,
-    href: "https://beta-hub.maayuan.com/feedback",
+    href: "https://beta-hub.maayuan.com/feedback?product=maayuan",
     labelKey: i18nDefer.links.feedback,
   },
   {
