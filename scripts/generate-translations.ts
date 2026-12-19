@@ -1,12 +1,16 @@
 import { isObject } from "lodash";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { Plugin } from "vite";
 
 const translationsFile = fileURLToPath(new URL("../src/i18n/translations.json", import.meta.url));
 const outputDir = fileURLToPath(new URL("../src/i18n/generated", import.meta.url));
+const xlsxGuideFile = fileURLToPath(
+  new URL("../src/features/auto-fight-gen/NewUserGuide.tsx", import.meta.url),
+);
 
 export function generateTranslations(): Plugin {
   splitTranslations();
@@ -15,8 +19,10 @@ export function generateTranslations(): Plugin {
     name: "generate-translations",
     apply: "serve",
     configureServer(server) {
+      server.watcher.add([translationsFile, xlsxGuideFile]);
       server.watcher.on("change", (filePath) => {
-        if (filePath === translationsFile) {
+        const sourceFile = normalize(filePath);
+        if (sourceFile === translationsFile || sourceFile === xlsxGuideFile) {
           try {
             splitTranslations();
           } catch (e) {
@@ -34,7 +40,13 @@ function splitTranslations() {
   }
 
   const translationsJson = readFileSync(translationsFile, "utf-8");
-  const languages = Object.keys(JSON.parse(translationsJson).essentials.language);
+  const translations = JSON.parse(translationsJson);
+  const languages = Object.keys(translations.essentials.language);
+  // The layout, examples and localized guide copy all share one revision.
+  const xlsxGuideRevision = createHash("sha256")
+    .update(readFileSync(xlsxGuideFile, "utf-8").replace(/\r\n/g, "\n"))
+    .update(JSON.stringify(translations.components.editor.source.XlsxImporter.newUserGuide))
+    .digest("hex");
   const essentials: Record<string, Record<string, unknown>> = {};
 
   for (const language of languages) {
@@ -47,6 +59,7 @@ function splitTranslations() {
 
     essentials[language] = languageTranslations.essentials;
     delete languageTranslations.essentials;
+    languageTranslations.components.editor.source.XlsxImporter.newUserGuide.revision = xlsxGuideRevision;
 
     writeTsFile(`${language}.ts`, languageTranslations);
   }
