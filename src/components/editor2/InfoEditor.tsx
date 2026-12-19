@@ -1,6 +1,7 @@
 import {
   Callout,
   FormGroup,
+  HTMLSelect,
   InputGroup,
   Radio,
   RadioGroup,
@@ -12,7 +13,8 @@ import {
 import clsx from "clsx";
 import { useAtom, useAtomValue } from "jotai";
 import { useImmerAtom } from "jotai-immer";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import isEqual from "lodash-es/isEqual";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Paths } from "type-fest";
 
 import { i18n, useTranslation } from "../../i18n/i18n";
@@ -22,15 +24,86 @@ import { OperatorAvatar } from "../OperatorAvatar";
 import { TagsFilter } from "../TagsFilter";
 import { NumericInput2 } from "../editor/NumericInput2";
 import { LevelSelect } from "./LevelSelect";
+import { SLOT_KEYS, type SlotKey } from "./action/tokenUtils";
 import { editorAtoms, useEdit } from "./editor-state";
 import { OperatorSidebarInInfo } from "./operator/OperatorSidebarInInfo";
-import { DEFAULT_SIMING_ACTION_DELAYS } from "./siming/constants";
+import {
+  DEFAULT_SIMING_ACTION_DELAYS,
+  MAX_SIMING_ROUND_START_DELAY,
+  MAX_SIMING_SLOT_EXTRA_DELAY,
+  SIMING_SLOT_DELAY_ACTIONS,
+  normalizeSimingSlotExtraDelays,
+  parseSimingDelayRounds,
+  type SimingSlotDelayAction,
+  type SimingSlotExtraDelays,
+} from "./siming/constants";
 import { EditorSourceType } from "./types";
 import { CopilotOperation, getLabeledPath } from "./validation/schema";
+
+const SIMING_DELAY_FIELDS = ["attack", "ultimate", "defense", "roundStart"] as const;
+const SIMING_PRESETS = [
+  { id: "fast", delays: { attack: 2000, ultimate: 4000, defense: 2000, roundStart: 2000 } },
+  { id: "normal", delays: DEFAULT_SIMING_ACTION_DELAYS },
+  { id: "slow", delays: { attack: 6000, ultimate: 10000, defense: 6000, roundStart: 6000 } },
+] as const;
 
 interface InfoEditorProps {
   className?: string;
   preLevel?: Operation["preLevel"];
+}
+
+function SlotDelayRoundsInput({
+  value,
+  label,
+  placeholder,
+  invalidMessage,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  placeholder: string;
+  invalidMessage: string;
+  onChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [invalid, setInvalid] = useState(false);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="flex flex-wrap items-center gap-2">
+        {label}
+        <InputGroup
+          className="w-44"
+          value={draft}
+          placeholder={placeholder}
+          intent={invalid ? "danger" : "none"}
+          aria-invalid={invalid}
+          onChange={(event) => {
+            setDraft(event.currentTarget.value);
+            setInvalid(false);
+          }}
+          onBlur={() => {
+            if (!parseSimingDelayRounds(draft)) {
+              setInvalid(true);
+              return;
+            }
+            onChange(draft);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </label>
+      {invalid && (
+        <span role="alert" className="text-xs text-red-700 dark:text-red-300">
+          {invalidMessage}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
@@ -51,34 +124,39 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
     }
   }, [info.difficulty, setInfo]);
 
-  const simingDelays = info.simingActionDelays ?? DEFAULT_SIMING_ACTION_DELAYS;
+  const simingDelays = { ...DEFAULT_SIMING_ACTION_DELAYS, ...info.simingActionDelays };
+  const hasRoundStartOverrides = Boolean(Object.keys(info.simingRoundStartOverrides ?? {}).length);
+  const activePreset = !hasRoundStartOverrides && SIMING_PRESETS.find(({ delays }) =>
+    SIMING_DELAY_FIELDS.every((field) => simingDelays[field] === delays[field]),
+  );
+  const [delaySlot, setDelaySlot] = useState<SlotKey>("1");
+  const slotExtraDelays = info.simingSlotExtraDelays;
+  const delayRounds = slotExtraDelays?.[delaySlot]?.rounds ?? "";
+  const simingLabels = t.components.editor2.InfoEditor;
+  const slotDelayLabels: Record<SimingSlotDelayAction, string> = {
+    attack: simingLabels.siming_delay_attack,
+    ultimate: simingLabels.siming_delay_ultimate,
+    defense: simingLabels.siming_delay_defense,
+  };
+  const configuredSlotDelays = SLOT_KEYS.flatMap((slot) => {
+    const actions = SIMING_SLOT_DELAY_ACTIONS.flatMap((action) => {
+      const delay = slotExtraDelays?.[slot]?.[action] ?? 0;
+      return delay > 0 ? [{ action, delay }] : [];
+    });
+    return actions.length > 0 ? [{ slot, actions, rounds: slotExtraDelays?.[slot]?.rounds }] : [];
+  });
 
-  // 司命延迟快捷预设
-  const presetFast = { attack: 2000, ultimate: 4000, defense: 2000 } as const;
-  const presetNormal = { attack: 3000, ultimate: 5000, defense: 3000 } as const;
-  const presetSlow = { attack: 6000, ultimate: 10000, defense: 6000 } as const;
 
-  const isPresetEqual = (
-    a: { attack: number; ultimate: number; defense: number },
-    b: { attack: number; ultimate: number; defense: number },
-  ) => a.attack === b.attack && a.ultimate === b.ultimate && a.defense === b.defense;
-
-  const currentIsFast = isPresetEqual(simingDelays, presetFast);
-  const currentIsNormal = isPresetEqual(simingDelays, presetNormal);
-  const currentIsSlow = isPresetEqual(simingDelays, presetSlow);
-
-  const applyPreset = (
-    preset: "fast" | "normal" | "slow",
-    values: typeof presetFast | typeof presetNormal | typeof presetSlow,
-  ) => {
+  const applyPreset = ({ id, delays }: (typeof SIMING_PRESETS)[number]) => {
     edit(() => {
       setInfo((prev) => {
-        prev.simingActionDelays = { ...values };
+        prev.simingActionDelays = { ...delays };
+        prev.simingRoundStartOverrides = undefined;
       });
       return {
         action: "set-siming-preset",
         desc: i18n.actions.editor2.set_siming_preset,
-        squashBy: "siming-preset-" + preset,
+        squashBy: "siming-preset-" + id,
       };
     });
   };
@@ -108,6 +186,9 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
     undefined;
 
   const updateSimingDelay = (key: keyof typeof DEFAULT_SIMING_ACTION_DELAYS, nextValue: number) => {
+    if (!Number.isFinite(nextValue)) {
+      return;
+    }
     const normalized = Math.max(0, Math.round(nextValue));
     if (simingDelays[key] === normalized) {
       return;
@@ -118,11 +199,40 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
           prev.simingActionDelays = { ...DEFAULT_SIMING_ACTION_DELAYS };
         }
         prev.simingActionDelays[key] = normalized;
+        if (key === "roundStart") {
+          prev.simingRoundStartOverrides = undefined;
+        }
       });
       return {
         action: "set-siming-delay",
         desc: i18n.actions.editor2.set_siming_delay,
         squashBy: "siming-delay-" + key,
+      };
+    });
+  };
+
+  const updateSlotDelayRule = (
+    field: SimingSlotDelayAction | "rounds",
+    patch: SimingSlotExtraDelays[SlotKey],
+  ) => {
+    edit((get, set, skip) => {
+      const current = get(editorAtoms.operationBase);
+      const previous = current.simingSlotExtraDelays ?? {};
+      const delays = normalizeSimingSlotExtraDelays({
+        ...previous,
+        [delaySlot]: { ...previous[delaySlot], ...patch },
+      });
+      if (isEqual(previous, delays)) {
+        return skip;
+      }
+      set(editorAtoms.operationBase, {
+        ...current,
+        simingSlotExtraDelays: Object.keys(delays).length > 0 ? delays : undefined,
+      });
+      return {
+        action: "set-siming-delay",
+        desc: i18n.actions.editor2.set_siming_delay,
+        squashBy: `siming-slot-delay-${delaySlot}-${field}`,
       };
     });
   };
@@ -661,37 +771,25 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
           <span className="text-xs text-slate-500 whitespace-nowrap">
             {t.components.editor2.InfoEditor.siming_preset_label}
           </span>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsFast && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsFast}
-            intent={currentIsFast ? "primary" : "none"}
-            onClick={() => applyPreset("fast", presetFast)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_fast}
-            <span className="ml-1 opacity-70">(2000/4000/2000)</span>
-          </Tag>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsNormal && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsNormal}
-            intent={currentIsNormal ? "primary" : "none"}
-            onClick={() => applyPreset("normal", presetNormal)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_normal}
-            <span className="ml-1 opacity-70">(3000/5000/3000)</span>
-          </Tag>
-          <Tag
-            className={clsx("editor-preset-tag", currentIsSlow && "editor-preset-tag-active")}
-            interactive
-            minimal={!currentIsSlow}
-            intent={currentIsSlow ? "primary" : "none"}
-            onClick={() => applyPreset("slow", presetSlow)}
-          >
-            {t.components.editor2.InfoEditor.siming_preset_slow}
-            <span className="ml-1 opacity-70">(6000/10000/6000)</span>
-          </Tag>
-          {!(currentIsFast || currentIsNormal || currentIsSlow) && (
+          {SIMING_PRESETS.map((preset) => {
+            const active = preset === activePreset;
+            return (
+              <Tag
+                key={preset.id}
+                className={clsx("editor-preset-tag", active && "editor-preset-tag-active")}
+                interactive
+                minimal={!active}
+                intent={active ? "primary" : "none"}
+                onClick={() => applyPreset(preset)}
+              >
+                {t.components.editor2.InfoEditor[`siming_preset_${preset.id}`]}
+                <span className="ml-1 opacity-70">
+                  ({SIMING_DELAY_FIELDS.map((field) => preset.delays[field]).join("/")})
+                </span>
+              </Tag>
+            );
+          })}
+          {!activePreset && (
             <Tag minimal className="ml-1" intent="none">
               {t.components.editor2.InfoEditor.siming_preset_custom}
             </Tag>
@@ -750,7 +848,102 @@ export const InfoEditor = memo(({ className, preLevel }: InfoEditorProps) => {
               onValueChange={(value) => updateSimingDelay("defense", value)}
             />
           </div>
+          <div className="flex items-center gap-2 text-xs text-slate-500 w-full sm:w-auto">
+            <span className="text-sm font-semibold tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
+              {t.components.editor2.InfoEditor.siming_delay_round_start}
+            </span>
+            <NumericInput2
+              min={0}
+              max={MAX_SIMING_ROUND_START_DELAY}
+              intOnly
+              minorStepSize={100}
+              majorStepSize={1000}
+              wheelStepSize={100}
+              value={simingDelays.roundStart}
+              aria-label={t.components.editor2.InfoEditor.siming_delay_round_start}
+              containerClassName="editor-loop-range-input w-28"
+              onValueChange={(value) =>
+                updateSimingDelay("roundStart", Math.min(value, MAX_SIMING_ROUND_START_DELAY))
+              }
+            />
+            {hasRoundStartOverrides && (
+              <span className="text-xs whitespace-normal">
+                {simingLabels.siming_delay_round_start_preserved}
+              </span>
+            )}
+          </div>
         </div>
+        <details className="mt-3 text-sm">
+          <summary className="w-fit cursor-pointer">
+            {simingLabels.siming_slot_extra_delay}
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <HTMLSelect
+              aria-label={simingLabels.siming_delay_slot}
+              value={delaySlot}
+              onChange={(event) => setDelaySlot(event.currentTarget.value as SlotKey)}
+              options={SLOT_KEYS.map((slot) => ({
+                value: slot,
+                label: slot + simingLabels.siming_delay_slot,
+              }))}
+            />
+            {SIMING_SLOT_DELAY_ACTIONS.map((action) => (
+              <label key={action} className="flex items-center gap-2 whitespace-nowrap">
+                {slotDelayLabels[action]}
+                <NumericInput2
+                  min={0}
+                  max={MAX_SIMING_SLOT_EXTRA_DELAY}
+                  intOnly
+                  stepSize={100}
+                  majorStepSize={1000}
+                  wheelStepSize={100}
+                  value={slotExtraDelays?.[delaySlot]?.[action] ?? 0}
+                  containerClassName="editor-loop-range-input w-24"
+                  onValueChange={(value, text) => {
+                    if (!text || Number.isFinite(value)) {
+                      updateSlotDelayRule(action, { [action]: text ? value : 0 });
+                    }
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="mt-2">
+            <SlotDelayRoundsInput
+              key={`${delaySlot}:${delayRounds}`}
+              value={delayRounds}
+              label={simingLabels.siming_delay_rounds}
+              placeholder={simingLabels.siming_delay_rounds_placeholder}
+              invalidMessage={simingLabels.siming_delay_rounds_invalid}
+              onChange={(rounds) => updateSlotDelayRule("rounds", { rounds })}
+            />
+          </div>
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            {simingLabels.siming_slot_extra_delay_hint}
+          </p>
+        </details>
+        {configuredSlotDelays.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300">
+            {configuredSlotDelays.map(({ slot, actions, rounds }) => (
+              <li
+                key={slot}
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-slate-500/10 px-2 py-1"
+              >
+                <span className="whitespace-nowrap font-medium">
+                  {slot}{simingLabels.siming_delay_slot}
+                </span>
+                {actions.map(({ action, delay }) => (
+                  <span key={action} className="whitespace-nowrap">
+                    {slotDelayLabels[action]} +{delay} ms
+                  </span>
+                ))}
+                <span className="break-all">
+                  {rounds ? `${simingLabels.siming_delay_rounds} ${rounds}` : simingLabels.siming_delay_all_rounds}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </FormGroup>
       <FormGroup
         className="mb-0"

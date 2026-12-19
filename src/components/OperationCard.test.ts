@@ -133,6 +133,7 @@ describe('作业网格卡片', () => {
     expect(
       provided.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('2星')
+    expect(provided.querySelectorAll('.operation-card-stars svg')).toHaveLength(2)
     expect(missing.textContent).toContain('血: —')
     expect(missing.textContent).toContain('攻: —')
     expect(missing.querySelectorAll('svg')).toHaveLength(0)
@@ -239,6 +240,7 @@ describe('作业网格卡片', () => {
     expect(
       host.querySelector('.operation-card-stars')?.getAttribute('aria-label'),
     ).toBe('0星')
+    expect(host.querySelectorAll('.operation-card-stars svg')).toHaveLength(0)
   })
 
   it('does not claim training is missing when a group candidate has provided values', async () => {

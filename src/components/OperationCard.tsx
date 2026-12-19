@@ -547,8 +547,8 @@ const OperatorTags = ({
               <div
                 className={
                   cardLayout
-                    ? 'operation-card-stars'
-                    : 'flex items-center justify-center gap-0.5 mb-1.5'
+                    ? 'operation-card-stars w-[min(54px,100%)]'
+                    : 'flex h-3 w-[4.25rem] items-center justify-center gap-0.5 mb-1.5'
                 }
                 role="img"
                 aria-label={
@@ -560,15 +560,10 @@ const OperatorTags = ({
                 }
               >
                 {showStar &&
-                  Array.from({ length: 5 }, (_, i) => i + 1).map((n) => (
+                  Array.from({ length: starLevel }, (_, index) => (
                     <RarityDiamond
-                      key={n}
-                      className={clsx(
-                        'h-3 w-3',
-                        n <= starLevel
-                          ? 'text-yellow-500 opacity-100'
-                          : 'text-gray-500 opacity-40 dark:opacity-30',
-                      )}
+                      key={index}
+                      className="h-3 w-3 text-yellow-500"
                     />
                   ))}
               </div>

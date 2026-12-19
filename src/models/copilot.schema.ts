@@ -52,6 +52,7 @@ export namespace CopilotDocV1 {
         string,
         {
           target?: number;
+          targetExplicit?: boolean;
           left?: number;
           right?: number;
           dead?: number[];

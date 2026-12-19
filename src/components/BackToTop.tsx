@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { useTranslation } from '../i18n/i18n'
 
-export const BackToTop = () => {
+export const BackToTop = ({ raised = false }: { raised?: boolean }) => {
   const t = useTranslation()
   const [showButton, setShowButton] = useState(false)
   useEffect(() => {
@@ -31,8 +31,8 @@ export const BackToTop = () => {
           onClick={handleClickButton}
           style={{
             position: 'fixed',
-            bottom: 20,
-            right: 20,
+            bottom: raised ? 72 : 20,
+            right: raised ? 16 : 20,
           }}
           icon="symbol-triangle-up"
           aria-label={t.components.BackToTop.back_to_top}

@@ -569,13 +569,13 @@ const OperatorCard: FC<{
   }
 
   return (
-    <div className="relative flex items-start justify-center min-w-0 w-[calc(50%_-_1rem)] sm:w-auto">
-      <div className="relative w-[18ch] min-w-0 max-w-full sm:w-[23ch]">
-        <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden shadow-md mx-auto">
+    <div className="relative flex items-start justify-center min-w-0 w-[5.25rem] max-lg:max-w-full max-lg:justify-self-center lg:w-auto">
+      <div className="relative w-full min-w-0 max-w-full lg:w-[23ch]">
+        <div className="relative aspect-square w-16 max-w-full sm:w-20 rounded-lg overflow-hidden shadow-md mx-auto">
           <OperatorAvatar
             id={info?.id}
             rarity={info?.rarity}
-            className="w-16 h-16 sm:w-20 sm:h-20"
+            className="w-full h-full"
             fallback={displayName}
             sourceSize={96}
           />
@@ -602,10 +602,10 @@ const OperatorCard: FC<{
             </div>
           )}
         </div>
-        <h4 className="mt-1 -mx-2 leading-4 font-semibold tracking-tighter text-center">
+        <h4 className="mt-1 -mx-2 leading-4 font-semibold tracking-tighter text-center max-lg:mx-0 max-lg:[overflow-wrap:anywhere]">
           {displayName}
         </h4>
-        {/* 星级（展示 1..5）与基础数值（仅当作业有设置时显示） */}
+        {/* 星级与基础数值（仅当作业有设置时显示） */}
         {(() => {
           const stats = readOperatorStats(operator)
           const show =
@@ -615,22 +615,21 @@ const OperatorCard: FC<{
           return (
             <div className="mt-1 flex flex-col items-center gap-1 select-none">
               {stats.hasStar && (
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: 5 }, (_, i) => i + 1).map((n) => (
+                <div
+                  className="flex h-3 w-16 max-w-full items-center justify-center gap-px lg:h-4 lg:w-24 lg:gap-1"
+                  role="img"
+                  aria-label={t.components.OperationCard.star_level({ count: current })}
+                >
+                  {Array.from({ length: current }, (_, index) => (
                     <RarityDiamond
-                      key={n}
-                      className={clsx(
-                        'w-4 h-4',
-                        n <= current
-                          ? 'text-yellow-500 opacity-100'
-                          : 'text-gray-500 opacity-40',
-                      )}
+                      key={index}
+                      className="w-3 h-3 text-yellow-500 lg:w-4 lg:h-4"
                     />
                   ))}
                 </div>
               )}
               {(stats.hasAttack || stats.hasHp) && (
-                <div className="flex items-center gap-2 text-xs opacity-80">
+                <div className="flex flex-col items-center text-xs opacity-80 max-lg:max-w-full max-lg:text-center max-lg:leading-tight max-lg:[overflow-wrap:anywhere] lg:flex-row lg:gap-2">
                   {stats.hasAttack && (
                     <span title="攻击">攻: {Math.max(0, stats.attack)}</span>
                   )}
@@ -643,14 +642,14 @@ const OperatorCard: FC<{
           )
         })()}
         {visibleDiscDisplays.length > 0 && (
-          <div className="mt-1 mx-[-4px] grid gap-1">
+          <div className="mt-1 mx-[-4px] grid gap-1 max-lg:mx-0">
             {visibleDiscDisplays.map(
               ({ item: d, _slot, forbidden, starStone, assistStar }) => {
                 return (
                   <div
                     key={_slot}
                     className={clsx(
-                      'flex gap-1',
+                      'flex gap-1 max-lg:flex-wrap max-lg:justify-center max-lg:[&>*]:max-w-full',
                       !showExtras && 'justify-center',
                     )}
                   >
@@ -667,7 +666,7 @@ const OperatorCard: FC<{
                       >
                         <div
                           className={clsx(
-                            'bp4-button bp4-minimal bp4-small w-[7ch] min-w-0 shrink !p-0 px-1 flex items-center justify-center font-serif !font-bold !text-sm !rounded-md !border-2 !border-current relative',
+                            'bp4-button bp4-minimal bp4-small w-[7ch] min-w-0 shrink !p-0 px-1 flex items-center justify-center font-serif !font-bold !text-sm !rounded-md !border-2 !border-current relative max-lg:max-w-full',
                             discColorClasses(d.color),
                             forbidden && '!border-red-600 dark:!border-red-400',
                           )}
@@ -1066,11 +1065,11 @@ function OperationViewerInnerDetails({ operation }: { operation: Operation }) {
           <AuthorOperationShareImage kind="operators" />
         ) : (
           <>
-            <div className="mt-2 flex flex-wrap gap-8">
+            <div className="mt-2 grid max-w-[27.25rem] grid-cols-5 gap-x-1 gap-y-1.5 sm:max-w-xl sm:gap-x-5 sm:gap-y-3 lg:flex lg:max-w-none lg:flex-wrap lg:gap-8">
               {!operation.parsedContent.opers?.length &&
                 !operation.parsedContent.groups?.length && (
                   <NonIdealState
-                    className="my-2"
+                    className="col-span-full my-2"
                     title={t.components.viewer.OperationViewer.no_operators}
                     description={
                       t.components.viewer.OperationViewer.no_operators_added
@@ -1087,7 +1086,7 @@ function OperationViewerInnerDetails({ operation }: { operation: Operation }) {
                 />
               ))}
             </div>
-            <div className="flex flex-wrap gap-4 mt-4">
+            <div className="mt-3 flex flex-wrap gap-2 max-lg:empty:hidden lg:mt-4 lg:gap-4">
               {operation.parsedContent.groups?.map((group) => (
                 <Card
                   elevation={Elevation.ONE}
@@ -1095,7 +1094,7 @@ function OperationViewerInnerDetails({ operation }: { operation: Operation }) {
                   key={group.name}
                 >
                   <H6 className="mb-3 text-gray-800">{group.name}</H6>
-                  <div className="flex flex-wrap px-2 gap-8">
+                  <div className="flex flex-wrap gap-x-1 gap-y-1.5 lg:gap-8 lg:px-2">
                     {group.opers?.filter(Boolean).map((operator) => (
                       <OperatorCard
                         key={operator.name}
@@ -1130,16 +1129,15 @@ function OperationViewerInnerDetails({ operation }: { operation: Operation }) {
           )}
         />
       </H4>
-      <Collapse isOpen={showActions}>
-        <ActionSequenceViewer
-          operation={operation}
-          shareImage={
-            actionShareImageUrl ? (
-              <AuthorOperationShareImage kind="actions" />
-            ) : undefined
-          }
-        />
-      </Collapse>
+      <ActionSequenceViewer
+        isOpen={showActions}
+        operation={operation}
+        shareImage={
+          actionShareImageUrl ? (
+            <AuthorOperationShareImage kind="actions" />
+          ) : undefined
+        }
+      />
     </div>
   )
 }

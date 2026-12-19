@@ -2,7 +2,7 @@ import { SetRequired, Simplify } from "type-fest";
 
 import { CopilotDocV1 } from "../../models/copilot.schema";
 import { PartialDeep } from "../../utils/partial-deep";
-import { SimingActionDelays } from "./siming/constants";
+import type { SimingActionDelays, SimingSlotExtraDelays } from "./siming/constants";
 
 export type WithId<T = {}> = T extends never ? never : T & { id: string };
 
@@ -25,6 +25,8 @@ export type EditorOperationBase = Simplify<
     minimumRequired: string;
     doc: PartialDeep<CopilotDocV1.Doc>;
     simingActionDelays?: SimingActionDelays;
+    simingRoundStartOverrides?: Record<string, number>;
+    simingSlotExtraDelays?: SimingSlotExtraDelays;
     /**
      * 活动关卡可指定的司命识别关键字（会在导出 Siming 配置时使用）
      */
@@ -115,6 +117,7 @@ type GenerateEditorAction<T extends CopilotDocV1.Action> = T extends never
            * 快速录制悬浮窗使用的目标位标记（仅编辑器内部使用，不导出）。
            */
           recorderTargetIndex?: number;
+          recorderTargetExplicit?: boolean;
           /**
            * 标记该左右切换动作是由快速录制自动生成的。
            */

@@ -3,11 +3,23 @@ import type { Level } from "../../models/operation";
 import { OpDifficulty, OpDifficultyBitFlag } from "../../models/operation";
 import { RoundActionsInput, editorActionsToRoundActions } from "./action/roundMapping";
 import {
+  RECORDER_AUTOMATIC_TARGET_SWITCH_METADATA,
+  isRecorderAutomaticTargetSwitchMetadata,
+  isRecorderTargetSwitchToken,
+} from "./action/recordingUtils";
+import type { SlotKey } from "./action/tokenUtils";
+import {
   DEFAULT_SIMING_ACTION_DELAYS,
   DEFAULT_SIMING_ATTACK_DELAY,
   DEFAULT_SIMING_DEFENSE_DELAY,
   DEFAULT_SIMING_ULTIMATE_DELAY,
-  SimingActionDelays,
+  SIMING_CUSTOM_DELAY_NODE,
+  normalizeSimingRoundStartDelay,
+  normalizeSimingSlotExtraDelays,
+  parseSimingDelayRounds,
+  simingDetectionRound,
+  type SimingActionDelays,
+  type SimingSlotDelayAction,
 } from "./siming/constants";
 import { normalizeRecTargetOffset } from "./siming/recTargetOffset";
 import { EditorOperation } from "./types";
@@ -348,18 +360,12 @@ function applyDelayFromToken(
   }
 }
 
-function createCustomDelayNode(delays: SimingActionDelays): SimingActionConfig {
-  const normalize = (value: number | undefined, fallback: number) => {
-    const numberLike = Number(value);
-    const normalized =
-      Number.isFinite(numberLike) && numberLike >= 0 ? Math.round(numberLike) : fallback;
-    return String(normalized);
-  };
-
+function createCustomDelayNode(delays: Required<SimingActionDelays>): SimingActionConfig {
   return {
-    attack_delay: normalize(delays.attack, DEFAULT_SIMING_ATTACK_DELAY),
-    ult_delay: normalize(delays.ultimate, DEFAULT_SIMING_ULTIMATE_DELAY),
-    defense_delay: normalize(delays.defense, DEFAULT_SIMING_DEFENSE_DELAY),
+    attack_delay: String(delays.attack),
+    ult_delay: String(delays.ultimate),
+    defense_delay: String(delays.defense),
+    round_start_delay: String(delays.roundStart),
   };
 }
 
@@ -384,14 +390,14 @@ function parseRestartDetectionToken(token: string): {
 
 function buildRoundNodes(
   roundActions: RoundActionsInput,
-  delays: SimingActionDelays,
+  delays: Required<SimingActionDelays>,
 ): SimingActionMap {
   const entries = Object.entries(roundActions)
     .filter(([round]) => !Number.isNaN(Number(round)))
     .sort(([a], [b]) => Number(a) - Number(b));
 
   const result: SimingActionMap = {};
-  result["抄作业自定义延时"] = createCustomDelayNode(delays);
+  result[SIMING_CUSTOM_DELAY_NODE] = createCustomDelayNode(delays);
   if (entries.length === 0) {
     result[RESTART_NODE_KEY] = ensureNextArray(cloneConfig(RESTART_NODE) ?? { next: [] });
     return result;
@@ -485,7 +491,7 @@ function buildRoundNodes(
       next: [],
       on_error: [RESTART_NODE_KEY],
       timeout: 3000,
-      post_delay: 2000,
+      post_delay: delays.roundStart,
     });
 
     const nextRoundDetection =
@@ -627,6 +633,7 @@ function buildRoundNodes(
         }
         const config = ensureNextArray(extra);
         applyDelayFromToken(config, token, delays);
+        markAutomaticTargetSwitch(config, token, entry);
         result[actionKey] = config;
       } else {
         const templateKey = templateKeyFromToken(token);
@@ -777,7 +784,10 @@ export function simingActionsToRoundActions(
     const tokens = roundMap[roundKey];
     const token = inferSimingToken(config);
     if (token) {
-      tokens.push([token]);
+      const automatic = config.recorderAutomaticTargetSwitch ?? config.recorder_automatic_target_switch;
+      tokens.push(automatic === true && isRecorderTargetSwitchToken(token)
+        ? [token, RECORDER_AUTOMATIC_TARGET_SWITCH_METADATA]
+        : [token]);
     }
     const next = (config.next ?? []).filter((item) => item !== "史子眇sp");
     if (next.includes(RESTART_FULL_TARGET)) {
@@ -884,7 +894,9 @@ function inferSimingToken(action: CopilotDocV1.SimingAction): string | undefined
   return undefined;
 }
 
-function sanitizeSimingActionDelays(delays: SimingActionDelays | undefined): SimingActionDelays {
+function sanitizeSimingActionDelays(
+  delays: SimingActionDelays | undefined,
+): Required<SimingActionDelays> {
   const normalize = (value: number | undefined, fallback: number) => {
     const numberLike = Number(value);
     if (!Number.isFinite(numberLike) || numberLike < 0) {
@@ -896,6 +908,7 @@ function sanitizeSimingActionDelays(delays: SimingActionDelays | undefined): Sim
     attack: normalize(delays?.attack, DEFAULT_SIMING_ATTACK_DELAY),
     ultimate: normalize(delays?.ultimate, DEFAULT_SIMING_ULTIMATE_DELAY),
     defense: normalize(delays?.defense, DEFAULT_SIMING_DEFENSE_DELAY),
+    roundStart: normalizeSimingRoundStartDelay(delays?.roundStart),
   };
 }
 
@@ -908,7 +921,13 @@ export function toSimingOperation(
     editorOperation.simingActionDelays ?? DEFAULT_SIMING_ACTION_DELAYS,
   );
   const actions = buildRoundNodes(roundActions, delays);
+  applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
+  applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
 
+  return createSimingOperation(baseOperation, actions);
+}
+
+function createSimingOperation(baseOperation: CopilotOperationLoose, actions: SimingActionMap): SimingOperation {
   const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
 
   const rest = { ...cloned } as Record<string, unknown>;
@@ -920,6 +939,63 @@ export function toSimingOperation(
     ...(rest as Omit<CopilotOperationLoose, "actions">),
     actions,
   };
+}
+
+const slotDelayActionByToken: Record<string, SimingSlotDelayAction> = {
+  普: "attack",
+  大: "ultimate",
+  下: "defense",
+};
+
+function applyRoundStartDelays(
+  actions: SimingActionMap,
+  roundStart: number,
+  overrides: EditorOperation["simingRoundStartOverrides"],
+) {
+  for (const [key, config] of Object.entries(actions)) {
+    const round = simingDetectionRound(key);
+    if (round) {
+      config.post_delay = overrides?.[round] ?? roundStart;
+    }
+  }
+  actions[SIMING_CUSTOM_DELAY_NODE] = {
+    ...actions[SIMING_CUSTOM_DELAY_NODE],
+    round_start_delay: String(roundStart),
+  };
+}
+
+function applySlotExtraDelays(
+  actions: SimingActionMap,
+  slotExtraDelays: EditorOperation["simingSlotExtraDelays"],
+  defaultDelays: Required<SimingActionDelays>,
+) {
+  const delays = normalizeSimingSlotExtraDelays(slotExtraDelays);
+  if (Object.keys(delays).length === 0) {
+    return;
+  }
+
+  const delayNode = actions[SIMING_CUSTOM_DELAY_NODE] ?? createCustomDelayNode(defaultDelays);
+  actions[SIMING_CUSTOM_DELAY_NODE] = { ...delayNode, slot_extra_delays: delays };
+  const rangesBySlot = new Map(
+    Object.entries(delays).map(([slot, rule]) => [slot, parseSimingDelayRounds(rule.rounds ?? "")]),
+  );
+  for (const [key, config] of Object.entries(actions)) {
+    const round = Number(key.match(/^回合(\d+)行动\d+$/)?.[1]);
+    if (!round) {
+      continue;
+    }
+    const match = config.text_doc?.match(/^(?:再动)?([1-5])(普|大|下)$/);
+    if (!match) {
+      continue;
+    }
+    const action = slotDelayActionByToken[match[2]];
+    const extra = delays[match[1] as SlotKey]?.[action];
+    const ranges = rangesBySlot.get(match[1]);
+    if (extra && (!ranges?.length || ranges.some(([start, end]) => start <= round && round <= end))) {
+      const base = config.post_delay ?? defaultDelays[action];
+      config.post_delay = base + extra;
+    }
+  }
 }
 
 function normalizeSimingActionFormat(actions: SimingActionMap): SimingActionMap {
@@ -945,7 +1021,17 @@ function normalizeSimingActionFormat(actions: SimingActionMap): SimingActionMap 
   return result;
 }
 
-function patchRestartDetectionActions(
+function markAutomaticTargetSwitch(config: SimingActionConfig, token: string, entry: string[]) {
+  if (
+    isRecorderTargetSwitchToken(token) &&
+    config.text_doc === token.slice("额外:".length) &&
+    entry.slice(1).some(isRecorderAutomaticTargetSwitchMetadata)
+  ) {
+    config.recorder_automatic_target_switch = true;
+  }
+}
+
+function patchGeneratedActionMetadata(
   actions: SimingActionMap,
   roundActions: RoundActionsInput,
 ): SimingActionMap {
@@ -981,6 +1067,10 @@ function patchRestartDetectionActions(
       }
 
       if (!token.startsWith("重开:")) {
+        const config = actions[`回合${roundKey}行动${actionIndex}`];
+        if (config) {
+          markAutomaticTargetSwitch(config, token, entry);
+        }
         actionIndex += 1;
       }
     }
@@ -1053,7 +1143,7 @@ export async function toSimingOperationRemote(
     attack_delay: String(delays.attack),
     ult_delay: String(delays.ultimate),
     defense_delay: String(delays.defense),
-    actions: roundActions,
+    actions: Object.values(roundActions).some((entries) => entries.length > 0) ? roundActions : {},
   };
 
   // 映射：洞窟 -> level_type=洞窟，cave_type 使用三级分类（catThree）
@@ -1181,22 +1271,27 @@ export async function toSimingOperationRemote(
 
   let actions: SimingActionMap;
   try {
-    actions = patchRestartDetectionActions(
+    actions = patchGeneratedActionMetadata(
       normalizeSimingActionFormat(JSON.parse(data.content)),
       roundActions,
     );
+    applySlotExtraDelays(actions, editorOperation.simingSlotExtraDelays, delays);
   } catch (e) {
     throw new Error("解析Siming生成结果失败: " + (e as Error).message);
   }
 
-  const cloned = JSON.parse(JSON.stringify(baseOperation)) as CopilotOperationLoose;
-  const rest = { ...cloned } as Record<string, unknown>;
-  delete rest.actions;
-  delete rest.siming_actions;
-  delete rest.simingActions;
+  applyRoundStartDelays(actions, delays.roundStart, editorOperation.simingRoundStartOverrides);
+  for (const [round, entries] of Object.entries(roundActions)) {
+    const detection = actions[`检测回合${round}`];
+    if (entries.length === 0 && detection?.next) {
+      const missingAction = `回合${round}行动1`;
+      const nextRound = `检测回合${Number(round) + 1}`;
+      // SiMing's generator links each round to Action 1 by default, even when it is empty.
+      detection.next = detection.next.flatMap((route) =>
+        route === missingAction ? (actions[nextRound] ? [nextRound] : []) : [route],
+      );
+    }
+  }
 
-  return {
-    ...(rest as Omit<CopilotOperationLoose, "actions">),
-    actions,
-  };
+  return createSimingOperation(baseOperation, actions);
 }

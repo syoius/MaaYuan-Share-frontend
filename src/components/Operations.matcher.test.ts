@@ -84,24 +84,34 @@ describe('matcher game filter', () => {
     const render = async () =>
       act(async () => root.render(createElement(Operations)))
     await render()
+    const buttons = Array.from(host.querySelectorAll('button'))
+    const ruyuan = buttons.find((button) => button.textContent === '只看如鸢')!
+    const daihaoyuan = buttons.find(
+      (button) => button.textContent === '只看代号鸢',
+    )!
+    const expectSelection = (selected?: HTMLButtonElement) => {
+      for (const button of [ruyuan, daihaoyuan]) {
+        const active = button === selected
+        expect(button.getAttribute('aria-pressed')).toBe(String(active))
+        expect(button.classList.contains('bp4-active')).toBe(active)
+        expect(button.querySelector('[data-icon="tick"]')).toBeNull()
+      }
+    }
+
     expect(state.tags).toEqual([])
+    expectSelection()
     state.game = '如鸢'
     await render()
     expect(state.tags).toEqual(['如鸢'])
-    await act(async () =>
-      Array.from(host.querySelectorAll('button'))
-        .find((button) => button.textContent === '只看代号鸢')!
-        .click(),
-    )
+    expectSelection(ruyuan)
+    await act(async () => daihaoyuan.click())
     expect(state.tags).toEqual(['代号鸢'])
+    expectSelection(daihaoyuan)
     await render()
     expect(state.tags).toEqual(['代号鸢'])
-    await act(async () =>
-      Array.from(host.querySelectorAll('button'))
-        .find((button) => button.textContent === '只看代号鸢')!
-        .click(),
-    )
+    await act(async () => daihaoyuan.click())
     expect(state.tags).toEqual([])
+    expectSelection()
     state.game = '代号鸢'
     await render()
     expect(state.tags).toEqual(['代号鸢'])

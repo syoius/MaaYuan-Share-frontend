@@ -202,9 +202,10 @@ export const Operations: ComponentType = withSuspensable(() => {
                     return (
                       <Button
                         key={label}
-                        className="bp4-button bp4-minimal !px-3"
+                        className="bp4-button bp4-minimal game-filter-button !px-3"
                         icon={icon}
                         active={isActive}
+                        aria-pressed={isActive}
                         onClick={() => {
                           const next = isActive ? [] : quickTags
                           setTags(next)
